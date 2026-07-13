@@ -82,7 +82,7 @@ object AudioSynth {
             .setBufferSizeInBytes(buffer.size * 2)
             .setTransferMode(AudioTrack.MODE_STATIC)
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             appContext?.let { builder.setContext(it) }
         }
 
@@ -184,7 +184,7 @@ object AudioSynth {
             .setBufferSizeInBytes(buffer.size * 2)
             .setTransferMode(AudioTrack.MODE_STATIC)
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             appContext?.let { builder.setContext(it) }
         }
 

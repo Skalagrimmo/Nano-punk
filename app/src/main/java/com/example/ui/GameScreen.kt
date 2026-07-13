@@ -1,6 +1,11 @@
 package com.example.ui
 
 import android.os.SystemClock
+import android.os.Build
+import android.graphics.RuntimeShader
+import android.graphics.RenderEffect
+import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -15,6 +20,7 @@ import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -45,6 +51,57 @@ val CyberRed = Color(0xFFFF2244)
 val CyberCyan = Color(0xFF00E5FF)
 val DarkSpace = Color(0xFF020905)
 val ScreenGrid = Color(0x1500FF66)
+
+private const val GLITCH_SHADER_SRC = """
+    uniform shader composable;
+    uniform float2 size;
+    uniform float time;
+    uniform float glitchAmount;
+
+    float rand(float2 co) {
+        return fract(sin(dot(co, float2(12.9898, 78.233))) * 43758.5453);
+    }
+
+    half4 main(float2 fragCoord) {
+        float2 uv = fragCoord / size;
+        
+        // 1. Scanline line horizontal displacement waves
+        float wave = sin(uv.y * 120.0 + time * 15.0) * 0.003 * glitchAmount;
+        
+        // 2. High frequency horizontal line tearing glitches
+        float tearTime = floor(time * 12.0);
+        float tearNoise = rand(float2(tearTime, 45.67));
+        float tearShift = 0.0;
+        if (glitchAmount > 0.1 && tearNoise < 0.45 * glitchAmount && abs(uv.y - fract(tearNoise * 13.0)) < 0.06) {
+            tearShift = (rand(float2(tearTime, 89.12)) - 0.5) * 0.04 * glitchAmount;
+        }
+        
+        // Combined UV distortion
+        float2 displacedUv = float2(uv.x + wave + tearShift, uv.y);
+        displacedUv = clamp(displacedUv, 0.0, 1.0);
+        
+        half4 color = composable.eval(displacedUv * size);
+        
+        // 3. Chromatic Aberration / Color splitting on green/red edges
+        if (glitchAmount > 0.2) {
+            float splitDist = 0.007 * glitchAmount;
+            half4 colorR = composable.eval(clamp(float2(displacedUv.x - splitDist, displacedUv.y), 0.0, 1.0) * size);
+            half4 colorB = composable.eval(clamp(float2(displacedUv.x + splitDist, displacedUv.y), 0.0, 1.0) * size);
+            color.r = colorR.r;
+            color.b = colorB.b;
+        }
+        
+        // 4. Scrolling horizontal scanline shadow bar
+        float scanline = sin(fragCoord.y * 1.8 + time * 5.0) * 0.08 * glitchAmount;
+        color.rgb -= scanline;
+        
+        // 5. Retro screen noise/flicker
+        float noise = (rand(fragCoord + time) - 0.5) * 0.05 * glitchAmount;
+        color.rgb += float3(noise, noise, noise);
+
+        return color;
+    }
+"""
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -209,7 +266,7 @@ fun GameScreen(engine: GameEngine, onBackToOnboarding: () -> Unit) {
                             )
                         }
 
-                        Divider(
+                        HorizontalDivider(
                             color = CyberAmber.copy(alpha = 0.4f),
                             modifier = Modifier.padding(vertical = 8.dp)
                         )
@@ -330,7 +387,7 @@ fun GameScreen(engine: GameEngine, onBackToOnboarding: () -> Unit) {
                                     .height(56.dp)
                                     .testTag("send_chat_button")
                             ) {
-                                Icon(Icons.Default.Send, contentDescription = "Send", tint = Color.Black)
+                                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send", tint = Color.Black)
                             }
                         }
 
@@ -528,6 +585,23 @@ fun GameScreen(engine: GameEngine, onBackToOnboarding: () -> Unit) {
 
 @Composable
 fun VectorViewport(engine: GameEngine, isScanning: Boolean, scanRadiusProgress: Float) {
+    var time by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(Unit) {
+        val startTime = SystemClock.uptimeMillis()
+        while (true) {
+            time = (SystemClock.uptimeMillis() - startTime) / 1000f
+            delay(16)
+        }
+    }
+
+    val glitchIntensity = remember(engine.isDetected, engine.alertProgress, engine.willpower) {
+        (
+            (if (engine.isDetected) 0.35f else 0.05f) + 
+            (engine.alertProgress / 100f) * 0.45f + 
+            (1.0f - engine.willpower / 100f) * 0.2f
+        ).coerceIn(0.01f, 1.0f)
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -544,6 +618,19 @@ fun VectorViewport(engine: GameEngine, isScanning: Boolean, scanRadiusProgress: 
                     } else {
                         // Single-finger gesture: Rotate camera
                         engine.rotateCamera(pan.x * 0.6f, -pan.y * 0.6f)
+                    }
+                }
+            }
+            .graphicsLayer {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    try {
+                        val shader = RuntimeShader(GLITCH_SHADER_SRC)
+                        shader.setFloatUniform("size", size.width, size.height)
+                        shader.setFloatUniform("time", time)
+                        shader.setFloatUniform("glitchAmount", glitchIntensity)
+                        renderEffect = RenderEffect.createRuntimeShaderEffect(shader, "composable").asComposeRenderEffect()
+                    } catch (e: Exception) {
+                        // Fallback gracefully on any shader compilation or API level issues
                     }
                 }
             }
@@ -601,10 +688,17 @@ fun VectorViewport(engine: GameEngine, isScanning: Boolean, scanRadiusProgress: 
                             else -> CyberCyan.copy(alpha = alpha)
                         }
 
+                        // Apply procedural software coordinates-based horizontal jitter (for older Android device fallback)
+                        val lineId = (line.start.x * 17f + line.start.z * 31f).toInt()
+                        val isJittering = glitchIntensity > 0.12f && ((time * 10f).toInt() + lineId) % 11 < (glitchIntensity * 6f).toInt()
+                        val jitterOffset = if (isJittering) {
+                            kotlin.math.sin(p1.y * 0.05f + time * 35f) * 15f * glitchIntensity
+                        } else 0f
+
                         drawLine(
                             color = color,
-                            start = Offset(p1.x, p1.y),
-                            end = Offset(p2.x, p2.y),
+                            start = Offset(p1.x + jitterOffset, p1.y),
+                            end = Offset(p2.x + jitterOffset, p2.y),
                             strokeWidth = (2.0f / (avgDepth * 0.1f)).coerceIn(0.5f, 3.5f)
                         )
                     }
@@ -628,6 +722,13 @@ fun VectorViewport(engine: GameEngine, isScanning: Boolean, scanRadiusProgress: 
                     if (pCenter != null) {
                         val scaleFactor = (350f / pCenter.depth).coerceIn(5f, 150f)
                         val alpha = (1.0f - (pCenter.depth / 25f)).coerceIn(0.1f, 1.0f)
+
+                        // Jitter for entities
+                        val entityId = entity.name.hashCode()
+                        val isEntityJittering = glitchIntensity > 0.15f && ((time * 8f).toInt() + entityId) % 7 < (glitchIntensity * 4f).toInt()
+                        val entityJitterOffset = if (isEntityJittering) {
+                            kotlin.math.cos(pCenter.y * 0.05f + time * 40f) * 12f * glitchIntensity
+                        } else 0f
 
                         when (entity.type) {
                             EntityType.DRONE -> {
@@ -664,8 +765,8 @@ fun VectorViewport(engine: GameEngine, isScanning: Boolean, scanRadiusProgress: 
                                     if (ep1 != null && ep2 != null) {
                                         drawLine(
                                             color = CyberRed.copy(alpha = alpha),
-                                            start = Offset(ep1.x, ep1.y),
-                                            end = Offset(ep2.x, ep2.y),
+                                            start = Offset(ep1.x + entityJitterOffset, ep1.y),
+                                            end = Offset(ep2.x + entityJitterOffset, ep2.y),
                                             strokeWidth = 2f
                                         )
                                     }
@@ -700,8 +801,8 @@ fun VectorViewport(engine: GameEngine, isScanning: Boolean, scanRadiusProgress: 
                                     if (ep1 != null && ep2 != null) {
                                         drawLine(
                                             color = CyberAmber.copy(alpha = alpha),
-                                            start = Offset(ep1.x, ep1.y),
-                                            end = Offset(ep2.x, ep2.y),
+                                            start = Offset(ep1.x + entityJitterOffset, ep1.y),
+                                            end = Offset(ep2.x + entityJitterOffset, ep2.y),
                                             strokeWidth = 2f
                                         )
                                     }
@@ -710,8 +811,6 @@ fun VectorViewport(engine: GameEngine, isScanning: Boolean, scanRadiusProgress: 
                             EntityType.FORCEFIELD -> {
                                 // Pulsing laser fence wall (X axis spanned lines)
                                 val fieldWidth = entity.range * 1.5f
-                                val hMin = -1.5f
-                                val hMax = 1.5f
                                 
                                 for (laserOffset in -2..2) {
                                     val zDelta = laserOffset * 0.5f
@@ -722,8 +821,8 @@ fun VectorViewport(engine: GameEngine, isScanning: Boolean, scanRadiusProgress: 
                                     if (ep1 != null && ep2 != null) {
                                         drawLine(
                                             color = CyberAmber.copy(alpha = (0.3f + 0.7f * sin(entity.rotationAngle)) * alpha),
-                                            start = Offset(ep1.x, ep1.y),
-                                            end = Offset(ep2.x, ep2.y),
+                                            start = Offset(ep1.x + entityJitterOffset, ep1.y),
+                                            end = Offset(ep2.x + entityJitterOffset, ep2.y),
                                             strokeWidth = 3f
                                         )
                                     }
@@ -757,8 +856,8 @@ fun VectorViewport(engine: GameEngine, isScanning: Boolean, scanRadiusProgress: 
                                     if (ep1 != null && ep2 != null) {
                                         drawLine(
                                             color = CyberGreen.copy(alpha = alpha),
-                                            start = Offset(ep1.x, ep1.y),
-                                            end = Offset(ep2.x, ep2.y),
+                                            start = Offset(ep1.x + entityJitterOffset, ep1.y),
+                                            end = Offset(ep2.x + entityJitterOffset, ep2.y),
                                             strokeWidth = 2.5f
                                         )
                                     }
@@ -839,7 +938,7 @@ fun StealthControlPanel(engine: GameEngine, onScan: () -> Unit) {
             }
             Spacer(modifier = Modifier.height(4.dp))
             LinearProgressIndicator(
-                progress = engine.alertProgress / 100f,
+                progress = { engine.alertProgress / 100f },
                 color = if (engine.alertProgress > 50f) CyberRed else CyberAmber,
                 trackColor = Color.DarkGray,
                 modifier = Modifier
@@ -874,6 +973,15 @@ fun StealthControlPanel(engine: GameEngine, onScan: () -> Unit) {
 @Composable
 fun TacticalTelemetryHUD(engine: GameEngine) {
     // Elegant Retro vector diagnostics
+    val glitchIntensity = remember(engine.isDetected, engine.alertProgress, engine.willpower) {
+        (
+            (if (engine.isDetected) 0.35f else 0.05f) + 
+            (engine.alertProgress / 100f) * 0.45f + 
+            (1.0f - engine.willpower / 100f) * 0.2f
+        ).coerceIn(0.01f, 1.0f)
+    }
+    val pct = (glitchIntensity * 100).toInt()
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -917,6 +1025,37 @@ fun TacticalTelemetryHUD(engine: GameEngine) {
                 fontSize = 10.sp
             )
         }
+
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "HIVEMIND NEURAL INSANITY: $pct%",
+                color = if (pct > 50) CyberRed else if (pct > 20) CyberAmber else CyberGreen,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = if (pct > 60) "[CRITICAL COGNITIVE RIFT]" else if (pct > 25) "[COGNITIVE CORRUPTION]" else "[STABLE ENCRYPTED]",
+                color = if (pct > 50) CyberRed else if (pct > 20) CyberAmber else CyberGreen,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 9.sp
+            )
+        }
+        Spacer(modifier = Modifier.height(2.dp))
+        LinearProgressIndicator(
+            progress = { glitchIntensity },
+            color = if (pct > 50) CyberRed else if (pct > 20) CyberAmber else CyberGreen,
+            trackColor = Color.DarkGray,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(4.dp)
+                .border(0.5.dp, CyberGreen.copy(alpha = 0.2f))
+        )
 
         // Action unlocked notifications
         if (engine.terminalUnlockedMessage.isNotEmpty()) {
