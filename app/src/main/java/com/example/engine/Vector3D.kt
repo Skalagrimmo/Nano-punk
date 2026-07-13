@@ -1,0 +1,115 @@
+package com.example.engine
+
+import kotlin.math.cos
+import kotlin.math.sin
+
+data class Vector3D(val x: Float, val y: Float, val z: Float) {
+    operator fun plus(other: Vector3D) = Vector3D(x + other.x, y + other.y, z + other.z)
+    operator fun minus(other: Vector3D) = Vector3D(x - other.x, y - other.y, z - other.z)
+    operator fun times(factor: Float) = Vector3D(x * factor, y * factor, z * factor)
+    
+    fun length() = kotlin.math.sqrt(x * x + y * y + z * z)
+    fun normalized(): Vector3D {
+        val len = length()
+        return if (len > 0) Vector3D(x / len, y / len, z / len) else this
+    }
+}
+
+data class Line3D(val start: Vector3D, val end: Vector3D, val colorType: Int) // colorType: 0=Green, 1=Amber, 2=Red, 3=Blue
+
+class Camera(
+    var x: Float = 0f,
+    var y: Float = 1.7f, // Eye level
+    var z: Float = 0f,
+    var yaw: Float = 0f, // horizontal rotation in radians
+    var pitch: Float = 0f // vertical rotation in radians
+) {
+    private var cachedYaw = Float.NaN
+    private var cachedPitch = Float.NaN
+    private var cosY = 0f
+    private var sinY = 0f
+    private var cosP = 0f
+    private var sinP = 0f
+
+    private fun updateCache() {
+        if (yaw != cachedYaw || pitch != cachedPitch) {
+            cachedYaw = yaw
+            cachedPitch = pitch
+            cosY = cos(yaw)
+            sinY = sin(yaw)
+            cosP = cos(pitch)
+            sinP = sin(pitch)
+        }
+    }
+
+    // Project world space vertex to camera space, then screen space
+    fun project(
+        vertex: Vector3D,
+        width: Float,
+        height: Float,
+        fov: Float = 400f
+    ): Point2D? {
+        updateCache()
+
+        // Translate relative to camera
+        val tx = vertex.x - x
+        val ty = vertex.y - y
+        val tz = vertex.z - z
+
+        // Rotate horizontal (yaw)
+        val x1 = tx * cosY - tz * sinY
+        val z1 = tx * sinY + tz * cosY
+
+        // Rotate vertical (pitch)
+        val y2 = ty * cosP - z1 * sinP
+        val z2 = ty * sinP + z1 * cosP
+
+        // Behind camera clipping
+        if (z2 < 0.1f) return null
+
+        // Perspective projection
+        val sx = (width / 2f) + (x1 / z2) * fov
+        val sy = (height / 2f) - (y2 / z2) * fov
+
+        return Point2D(sx, sy, z2)
+    }
+
+    // Frustum culling sphere intersection check
+    fun isSphereInFrustum(
+        center: Vector3D,
+        radius: Float,
+        width: Float,
+        height: Float,
+        fov: Float = 400f
+    ): Boolean {
+        updateCache()
+
+        // Translate relative to camera
+        val tx = center.x - x
+        val ty = center.y - y
+        val tz = center.z - z
+
+        // Rotate horizontal (yaw)
+        val x1 = tx * cosY - tz * sinY
+        val z1 = tx * sinY + tz * cosY
+
+        // Rotate vertical (pitch)
+        val y2 = ty * cosP - z1 * sinP
+        val z2 = ty * sinP + z1 * cosP
+
+        // Near plane check (with sphere radius)
+        if (z2 < 0.1f - radius) return false
+
+        // Compute frustum slopes (half-width / half-height at depth 1)
+        val slopeX = width / (2f * fov)
+        val slopeY = height / (2f * fov)
+
+        // Sphere-plane intersection checks in camera space
+        if (kotlin.math.abs(x1) > slopeX * z2 + radius) return false
+        if (kotlin.math.abs(y2) > slopeY * z2 + radius) return false
+
+        return true
+    }
+}
+
+data class Point2D(val x: Float, val y: Float, val depth: Float)

@@ -1,0 +1,6 @@
+{
+  "name": "Nano-punk",
+  "description": "A first-person vector wireframe tactical stealth RPG where willpower is your only weapon against insane nanobot intelligences.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
