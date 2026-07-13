@@ -82,10 +82,6 @@ object AudioSynth {
             .setBufferSizeInBytes(buffer.size * 2)
             .setTransferMode(AudioTrack.MODE_STATIC)
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            appContext?.let { builder.setContext(it) }
-        }
-
         val audioTrack = builder.build()
 
         audioTrack.write(buffer, 0, buffer.size)
@@ -183,10 +179,6 @@ object AudioSynth {
             )
             .setBufferSizeInBytes(buffer.size * 2)
             .setTransferMode(AudioTrack.MODE_STATIC)
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            appContext?.let { builder.setContext(it) }
-        }
 
         val track = builder.build()
         
