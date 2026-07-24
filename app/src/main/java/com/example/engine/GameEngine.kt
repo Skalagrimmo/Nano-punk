@@ -71,6 +71,12 @@ class GameEngine {
     var surgeOrigin by mutableStateOf(Vector3D(0f, 0f, 0f))
     var surgeStunCount by mutableStateOf(0)
     
+    // Stealth Field Visibility Manager State
+    var isStealthFieldActive by mutableStateOf(false)
+    var stealthCoverFactor by mutableStateOf(0f) // 0.0 (no cover) to 1.0 (full cover)
+    var effectiveDetectionRadius by mutableStateOf(12.0f)
+    var nearestObstacleDistance by mutableStateOf(99f)
+    
     // Willpower Cooldown Recovery State
     var isRecoveryActive by mutableStateOf(false)
     var recoverySecondsLeft by mutableStateOf(0f)
@@ -167,7 +173,7 @@ class GameEngine {
         val dz = playerPos.z - dronePos.z
         val dist = kotlin.math.sqrt(dx * dx + dz * dz)
         
-        if (dist > 12f) return false
+        if (dist > effectiveDetectionRadius) return false
         
         // Step along the ray in small increments
         val steps = (dist / 0.25f).toInt()
@@ -317,6 +323,10 @@ class GameEngine {
         isSurgeActive = false
         surgeRadius = 0f
         surgeStunCount = 0
+        isStealthFieldActive = false
+        stealthCoverFactor = 0f
+        effectiveDetectionRadius = 12.0f
+        nearestObstacleDistance = 99f
         
         isPaused = false
         isDebugPathDrawing = true
@@ -517,6 +527,9 @@ class GameEngine {
 
         worldGenerationPlugin.update(camera.x, camera.z, this)
 
+        // Update Stealth Field visibility manager based on proximity to wireframe obstacles
+        updateStealthField()
+
         // Expand Willpower Surge radial shockwave
         if (isSurgeActive) {
             surgeRadius += 45f * 0.016f
@@ -551,7 +564,7 @@ class GameEngine {
                         if (sameFloor && !isInvincible && !isDashing) {
                             val d = getDistanceToPlayer(entity.position)
                             val los = hasLineOfSight(entity.position, playerPos, droneFloorIndex)
-                            if (los && d < 12.0f) { // 12 meters detection radius under direct line-of-sight
+                            if (los && d < effectiveDetectionRadius) { // Reduced detection radius when near wireframe obstacles
                                 canSeePlayer = true
                             }
                         }
@@ -880,14 +893,76 @@ class GameEngine {
         showObjectiveNotification = true
     }
 
+    fun updateStealthField() {
+        val floorIndex = currentFloorIndex
+        val pathfinder = getPathfinder(floorIndex)
+        
+        val pX = camera.x
+        val pZ = camera.z
+        val centerGx = ((pX + 20f).coerceIn(0f, 40f).toInt())
+        val centerGz = ((pZ + 20f).coerceIn(0f, 40f).toInt())
+        
+        var minDistance = 99f
+        
+        // Scan 5x5 grid cells surrounding the player for wireframe geometry / walls
+        for (gx in (centerGx - 2)..(centerGx + 2)) {
+            for (gz in (centerGz - 2)..(centerGz + 2)) {
+                if (gx in 0..40 && gz in 0..40) {
+                    if (!pathfinder.isTileWalkable(gx, gz)) {
+                        val tileWorldX = gx - 20f
+                        val tileWorldZ = gz - 20f
+                        val dx = pX - tileWorldX
+                        val dz = pZ - tileWorldZ
+                        val dist = kotlin.math.sqrt(dx * dx + dz * dz)
+                        if (dist < minDistance) {
+                            minDistance = dist
+                        }
+                    }
+                }
+            }
+        }
+        
+        // Check distance to nearby wireframe interactive structures & obstacles (Terminals, Doors, Elevators, Forcefields)
+        level.entities.forEach { entity ->
+            if (entity.active && (entity.type == EntityType.TERMINAL || entity.type == EntityType.DOOR || entity.type == EntityType.ELEVATOR || entity.type == EntityType.FORCEFIELD)) {
+                val dx = pX - entity.position.x
+                val dz = pZ - entity.position.z
+                val dist = kotlin.math.sqrt(dx * dx + dz * dz)
+                if (dist < minDistance) {
+                    minDistance = dist
+                }
+            }
+        }
+        
+        nearestObstacleDistance = minDistance
+        
+        // Stealth Field engages when player is standing near wireframe geometry obstacles (within 2.8 meters)
+        if (minDistance <= 2.8f) {
+            val factor = ((2.8f - minDistance) / 1.8f).coerceIn(0f, 1f)
+            val wasActive = isStealthFieldActive
+            stealthCoverFactor = factor
+            isStealthFieldActive = factor > 0.05f
+            effectiveDetectionRadius = 12.0f * (1.0f - factor * 0.55f) // 12.0m base detection radius reduced down to ~5.4m
+            
+            if (!wasActive && isStealthFieldActive && !isGameOver) {
+                triggerMenuHaptic(0.3f)
+            }
+        } else {
+            stealthCoverFactor = 0f
+            isStealthFieldActive = false
+            effectiveDetectionRadius = 12.0f
+        }
+    }
+
     fun isInDroneDetectionZone(): Boolean {
         if (isDetected) return true
         val currentFloorY = level.floorHeights[currentFloorIndex]
+        val rangeMultiplier = (1.0f - stealthCoverFactor * 0.5f)
         return level.entities.any { entity ->
             entity.active &&
             entity.type == EntityType.DRONE &&
             kotlin.math.abs(entity.position.y - currentFloorY) < 2.0f &&
-            getDistanceToPlayer(entity.position) <= entity.range
+            getDistanceToPlayer(entity.position) <= (entity.range * rangeMultiplier)
         }
     }
 

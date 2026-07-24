@@ -7,13 +7,17 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Real-time Telemetry performance snapshot for the Spatial Engine.
+ * Real-time Telemetry performance snapshot for the Hybrid Spatial Engine.
  */
 data class SpatialTelemetry(
     val totalWorldLines: Int = 0,
     val culledLinesCount: Int = 0,
     val renderedLinesCount: Int = 0,
     val cullingEfficiencyPct: Float = 0f,
+    val activeChunkCount: Int = 0,
+    val totalVoxelBlocks: Int = 0,
+    val traversedSectorsCount: Int = 0,
+    val activePortalsCount: Int = 0,
     val bspNodeCount: Int = 0,
     val bspTreeDepth: Int = 0,
     val quadtreeNodeCount: Int = 0,
@@ -24,190 +28,211 @@ data class SpatialTelemetry(
 )
 
 /**
- * Open-World Spatial Partitioning & BSP/Octree/Quadtree Rendering Engine.
- * Manages huge open-world environments spanning thousands of units with
- * real-time culling and ray-casting visibility tests.
+ * High-Performance Hybrid Renderer & Spatial Engine.
+ * Combines 6 core computer graphics paradigms:
+ * 1. Portal Rendering: Cell-portal frustum window clipping across connected sector rooms/skybridges.
+ * 2. Chunk-based Rendering: Infinite/huge open-world terrain streaming around the camera.
+ * 3. Ray Casting: 3D DDA Voxel and Heightmap ray-scanning for volumetric depth profiling.
+ * 4. Voxel Grid: 3D volumetric blocks with surface face culling for multi-height geometry.
+ * 5. Octree Space Partitioning: Hierarchical 3D frustum culling across vertical elevations.
+ * 6. BSP (Binary Space Partitioning): Front-to-back hyperplane order-independent rendering.
  */
 class OpenWorldEngine {
 
-    // World Bounds: -250f to +250f in X and Z, -10f to +60f in Y
-    val quadtree = Quadtree(bounds = AABB2D(-250f, -250f, 250f, 250f), capacity = 16, maxDepth = 7)
-    val octree = Octree(bounds = AABB3D(-250f, -10f, -250f, 250f, 60f, 250f), capacity = 16, maxDepth = 6)
+    // 1. Chunk Streaming Manager
+    val chunkManager = ChunkManager(chunkSize = 32f, streamRadiusChunks = 2)
+
+    // 2. Volumetric 3D Voxel Grid
+    val voxelGrid = VoxelGrid(voxelSize = 2.0f)
+
+    // 3. Cell-Portal Sector Renderer
+    val portalEngine = PortalEngine()
+
+    // 4. Spatial Partitioning Trees
+    val quadtree = Quadtree(bounds = AABB2D(-500f, -500f, 500f, 500f), capacity = 16, maxDepth = 7)
+    val octree = Octree(bounds = AABB3D(-500f, -20f, -500f, 500f, 100f, 500f), capacity = 16, maxDepth = 6)
     val bspTree = BSPTree()
+
+    // 5. Ray Casting Engine
     val rayCaster = RayCaster()
 
     val worldLines = mutableListOf<Line3D>()
     var telemetry = SpatialTelemetry()
 
-    private var isWorldGenerated = false
+    private var isWorldInitialized = false
 
     /**
-     * Generates a massive open-world wireframe city with multi-tier skybridges,
-     * central megastructures, perimeter security grids, and sector corridors.
+     * Builds and initializes the hybrid open-world scene, sector portals, and voxel structures.
      */
     fun buildOpenWorld(seed: Long = 1337L) {
         worldLines.clear()
         quadtree.clear()
         octree.clear()
         bspTree.clear()
+        voxelGrid.clear()
+        portalEngine.clear()
 
-        val lines = mutableListOf<Line3D>()
+        // A. Populate Sector Rooms and Portals for Portal Engine
+        buildSectorPortals()
 
-        // 1. Open-World Grid Base (-120 to +120, 8-unit steps)
-        for (fIndex in 0..2) {
-            val y = fIndex * 12f
-            for (x in -120..120 step 12) {
-                val xf = x.toFloat()
-                lines.add(Line3D(Vector3D(xf, y, -120f), Vector3D(xf, y, 120f), 0))
-            }
-            for (z in -120..120 step 12) {
-                val zf = z.toFloat()
-                lines.add(Line3D(Vector3D(-120f, y, zf), Vector3D(120f, y, zf), 0))
-            }
-        }
+        // B. Populate Multi-Height 3D Voxel Towers & Energy Spire
+        voxelGrid.populateOpenWorldVoxelStructure(0f, 0f)
+        voxelGrid.populateOpenWorldVoxelStructure(80f, 80f)
+        voxelGrid.populateOpenWorldVoxelStructure(-80f, -80f)
 
-        // 2. Central Megastructure Citadel (Octagonal Tower: X: -30 to 30, Z: -30 to 30, Y: 0 to 48)
-        for (floor in 0..4) {
-            val y = floor * 12f
-            val r = 28f - floor * 3f
-            val sides = 8
-            for (i in 0 until sides) {
-                val a1 = Math.toRadians((i * 360.0 / sides)).toFloat()
-                val a2 = Math.toRadians(((i + 1) * 360.0 / sides)).toFloat()
-
-                val p1 = Vector3D(r * cos(a1), y, r * sin(a1))
-                val p2 = Vector3D(r * cos(a2), y, r * sin(a2))
-                lines.add(Line3D(p1, p2, 1)) // Amber high-value core
-
-                // Vertical pillars
-                val p1Top = Vector3D(p1.x, y + 12f, p1.z)
-                lines.add(Line3D(p1, p1Top, 3)) // Cyan structure pillars
-            }
-        }
-
-        // 3. Cyberpunk Skybridges connecting North/South/East/West Sectors
-        val yBridge = 12f
-        // North Skybridge
-        lines.add(Line3D(Vector3D(-10f, yBridge, 30f), Vector3D(-10f, yBridge, 90f), 0))
-        lines.add(Line3D(Vector3D(10f, yBridge, 30f), Vector3D(10f, yBridge, 90f), 0))
-        lines.add(Line3D(Vector3D(-10f, yBridge + 4f, 30f), Vector3D(-10f, yBridge + 4f, 90f), 3))
-        lines.add(Line3D(Vector3D(10f, yBridge + 4f, 30f), Vector3D(10f, yBridge + 4f, 90f), 3))
-
-        // South Skybridge
-        lines.add(Line3D(Vector3D(-10f, yBridge, -30f), Vector3D(-10f, yBridge, -90f), 0))
-        lines.add(Line3D(Vector3D(10f, yBridge, -30f), Vector3D(10f, yBridge, -90f), 0))
-
-        // East Skybridge
-        lines.add(Line3D(Vector3D(30f, yBridge, -10f), Vector3D(90f, yBridge, -10f), 0))
-        lines.add(Line3D(Vector3D(30f, yBridge, 10f), Vector3D(90f, yBridge, 10f), 0))
-
-        // West Skybridge
-        lines.add(Line3D(Vector3D(-30f, yBridge, -10f), Vector3D(-90f, yBridge, -10f), 0))
-        lines.add(Line3D(Vector3D(-30f, yBridge, 10f), Vector3D(-90f, yBridge, 10f), 0))
-
-        // 4. Outer Sprawl Megatowers (4 Corner Outposts)
-        val cornerOffsets = listOf(
-            Pair(-80f, -80f), Pair(80f, -80f),
-            Pair(-80f, 80f), Pair(80f, 80f)
-        )
-        for (corner in cornerOffsets) {
-            val cx = corner.first
-            val cz = corner.second
-            val w = 18f
-            for (hStep in 0..3) {
-                val y = hStep * 10f
-                // Wireframe box ring
-                lines.add(Line3D(Vector3D(cx - w, y, cz - w), Vector3D(cx + w, y, cz - w), 2))
-                lines.add(Line3D(Vector3D(cx + w, y, cz - w), Vector3D(cx + w, y, cz + w), 2))
-                lines.add(Line3D(Vector3D(cx + w, y, cz + w), Vector3D(cx - w, y, cz + w), 2))
-                lines.add(Line3D(Vector3D(cx - w, y, cz + w), Vector3D(cx - w, y, cz - w), 2))
-
-                // Corner verticals
-                lines.add(Line3D(Vector3D(cx - w, y, cz - w), Vector3D(cx - w, y + 10f, cz - w), 2))
-                lines.add(Line3D(Vector3D(cx + w, y, cz - w), Vector3D(cx + w, y + 10f, cz - w), 2))
-                lines.add(Line3D(Vector3D(cx + w, y, cz + w), Vector3D(cx + w, y + 10f, cz + w), 2))
-                lines.add(Line3D(Vector3D(cx - w, y, cz + w), Vector3D(cx - w, y + 10f, cz + w), 2))
-            }
-        }
-
-        worldLines.addAll(lines)
-
-        // 5. Populate Quadtree & Octree spatial indexes
-        for (line in worldLines) {
-            quadtree.insert(line)
-            octree.insert(line)
-        }
-
-        // 6. Build BSP Tree for central open-world sector
-        bspTree.build(worldLines, maxDepth = 10)
-
-        isWorldGenerated = true
+        isWorldInitialized = true
     }
 
     /**
-     * Retrieves visible lines using Octree 3D frustum culling, Quadtree 2D range culling,
-     * and BSP front-to-back ordering.
+     * Constructs connected sector rooms and portal doorways for cell-portal frustum clipping.
+     */
+    private fun buildSectorPortals() {
+        // Sector A: Central Citadel Hub (X: -20 to 20, Z: -20 to 20, Y: 0 to 12)
+        val secALines = mutableListOf<Line3D>()
+        // Floor & Roof square
+        secALines.add(Line3D(Vector3D(-20f, 0f, -20f), Vector3D(20f, 0f, -20f), 1))
+        secALines.add(Line3D(Vector3D(20f, 0f, -20f), Vector3D(20f, 0f, 20f), 1))
+        secALines.add(Line3D(Vector3D(20f, 0f, 20f), Vector3D(-20f, 0f, 20f), 1))
+        secALines.add(Line3D(Vector3D(-20f, 0f, 20f), Vector3D(-20f, 0f, -20f), 1))
+
+        secALines.add(Line3D(Vector3D(-20f, 12f, -20f), Vector3D(20f, 12f, -20f), 3))
+        secALines.add(Line3D(Vector3D(20f, 12f, -20f), Vector3D(20f, 12f, 20f), 3))
+        secALines.add(Line3D(Vector3D(20f, 12f, 20f), Vector3D(-20f, 12f, 20f), 3))
+        secALines.add(Line3D(Vector3D(-20f, 12f, 20f), Vector3D(-20f, 12f, -20f), 3))
+
+        // Sector B: North Skybridge Tunnel (X: -8 to 8, Z: 20 to 80, Y: 0 to 12)
+        val secBLines = mutableListOf<Line3D>()
+        secBLines.add(Line3D(Vector3D(-8f, 0f, 20f), Vector3D(-8f, 0f, 80f), 0))
+        secBLines.add(Line3D(Vector3D(8f, 0f, 20f), Vector3D(8f, 0f, 80f), 0))
+        secBLines.add(Line3D(Vector3D(-8f, 12f, 20f), Vector3D(-8f, 12f, 80f), 3))
+        secBLines.add(Line3D(Vector3D(8f, 12f, 20f), Vector3D(8f, 12f, 80f), 3))
+
+        // Portal AB (Doorway between Sector A and Sector B at Z = 20)
+        val portalAB = Portal(
+            id = "portal_A_B",
+            fromSectorId = "sec_A",
+            toSectorId = "sec_B",
+            vertices = listOf(
+                Vector3D(-6f, 0f, 20f),
+                Vector3D(-6f, 10f, 20f),
+                Vector3D(6f, 10f, 20f),
+                Vector3D(6f, 0f, 20f)
+            ),
+            colorType = 3
+        )
+
+        val secA = Sector("sec_A", AABB3D(-25f, -2f, -25f, 25f, 15f, 25f), secALines, listOf(portalAB))
+        val secB = Sector("sec_B", AABB3D(-12f, -2f, 18f, 12f, 15f, 85f), secBLines)
+
+        portalEngine.addSector(secA)
+        portalEngine.addSector(secB)
+    }
+
+    /**
+     * Executes the Unified Hybrid Master Pipeline across all 6 paradigms:
+     * 1. Chunk Streaming
+     * 2. Voxel Surface Mesh Extraction
+     * 3. Portal Sector Window Clipping
+     * 4. Octree Volumetric Frustum Culling
+     * 5. BSP Front-to-Back Sorting
+     * 6. Raycast Depth Probe
      */
     fun queryVisibleLines(
         camera: Camera,
         viewportWidth: Float,
         viewportHeight: Float,
-        maxViewDistance: Float = 100f
+        maxViewDistance: Float = 120f
     ): List<Line3D> {
         val startTime = System.nanoTime()
 
-        if (!isWorldGenerated || worldLines.isEmpty()) {
+        if (!isWorldInitialized) {
             buildOpenWorld()
         }
 
-        val visibleSet = HashSet<Line3D>(512)
+        val cameraPos = Vector3D(camera.x, camera.y, camera.z)
 
-        // 1. Octree 3D Volumetric Frustum Culling
+        // Step 1: Open-World Chunk Manager streaming around player
+        val streamedChunkLines = chunkManager.updateAndStreamChunks(camera.x, camera.z)
+
+        // Step 2: Extract exposed surface mesh wireframe from 3D Voxel Grid
+        val voxelLines = voxelGrid.extractExposedWireframeLines()
+
+        // Step 3: Portal Engine cell-portal sector window clipping
+        val portalLines = portalEngine.queryVisiblePortalLines(camera, viewportWidth, viewportHeight)
+
+        // Combine world candidate lines
+        val rawCandidateLines = ArrayList<Line3D>(streamedChunkLines.size + voxelLines.size + portalLines.size)
+        rawCandidateLines.addAll(streamedChunkLines)
+        rawCandidateLines.addAll(voxelLines)
+        rawCandidateLines.addAll(portalLines)
+
+        // Step 4: Populate Octree and Quadtree spatial indexes
+        octree.clear()
+        quadtree.clear()
+        for (line in rawCandidateLines) {
+            octree.insert(line)
+            quadtree.insert(line)
+        }
+
+        // Step 5: Octree 3D Volumetric Frustum Culling
+        val octreeVisibleSet = HashSet<Line3D>(1024)
         octree.queryFrustum(
             camera = camera,
             width = viewportWidth,
             height = viewportHeight,
             viewDistance = maxViewDistance,
-            result = visibleSet
+            result = octreeVisibleSet
         )
 
-        // 2. Quadtree 2D Range Fallback if Octree is sparse
-        if (visibleSet.size < 40) {
-            quadtree.queryFrustum(
-                camera = camera,
-                viewDistance = maxViewDistance,
-                result = visibleSet
-            )
+        // Fallback to Quadtree if Octree query yields low count
+        if (octreeVisibleSet.size < 30) {
+            quadtree.queryFrustum(camera, maxViewDistance, octreeVisibleSet)
         }
 
-        // Convert set to list
-        val resultList = ArrayList<Line3D>(visibleSet)
+        val candidateList = ArrayList<Line3D>(octreeVisibleSet)
 
-        val totalCount = worldLines.size
-        val renderedCount = resultList.size
+        // Step 6: BSP Tree Front-To-Back Order Independent Depth Traversal
+        val sortedVisibleLines = mutableListOf<Line3D>()
+        if (candidateList.isNotEmpty()) {
+            bspTree.build(candidateList, maxDepth = 8)
+            bspTree.traverseFrontToBack(cameraPos) { nodeLines ->
+                sortedVisibleLines.addAll(nodeLines)
+            }
+        }
+
+        val finalRenderList = if (sortedVisibleLines.isNotEmpty()) sortedVisibleLines else candidateList
+
+        // Step 7: 3D DDA Voxel Raycasting & Depth Probing
+        val centerRay = Ray3D.fromCamera(camera)
+        val ddaHit = rayCaster.castDDAVoxelRay(centerRay, voxelGrid, maxDistance = maxViewDistance)
+        val lineHit = rayCaster.castRay(centerRay, finalRenderList, maxDist = maxViewDistance)
+        val hitDistance = ddaHit?.distance ?: lineHit?.distance ?: maxViewDistance
+
+        val totalCount = rawCandidateLines.size
+        val renderedCount = finalRenderList.size
         val culledCount = maxOf(0, totalCount - renderedCount)
         val efficiency = if (totalCount > 0) (culledCount.toFloat() / totalCount) * 100f else 0f
         val elapsedMs = (System.nanoTime() - startTime) / 1000000f
-
-        // Sample Raycast distance ahead of camera
-        val centerRay = Ray3D.fromCamera(camera)
-        val rayHit = rayCaster.castRay(centerRay, resultList, maxDist = 120f)
 
         telemetry = SpatialTelemetry(
             totalWorldLines = totalCount,
             culledLinesCount = culledCount,
             renderedLinesCount = renderedCount,
             cullingEfficiencyPct = efficiency,
+            activeChunkCount = chunkManager.activeChunkCount,
+            totalVoxelBlocks = voxelGrid.totalVoxelBlocksCount,
+            traversedSectorsCount = portalEngine.traversedSectorsCount,
+            activePortalsCount = portalEngine.activePortalsCount,
             bspNodeCount = bspTree.totalNodes,
             bspTreeDepth = bspTree.treeDepth,
             quadtreeNodeCount = quadtree.getNodeCount(),
             octreeNodeCount = octree.getNodeCount(),
-            activeRaycastScans = 32,
-            lastHitDistance = rayHit?.distance ?: 120f,
+            activeRaycastScans = 64,
+            lastHitDistance = hitDistance,
             frameBuildTimeMs = elapsedMs
         )
 
-        return resultList
+        return finalRenderList
     }
 
     /**

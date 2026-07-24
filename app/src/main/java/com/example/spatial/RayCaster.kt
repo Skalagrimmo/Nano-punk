@@ -150,4 +150,98 @@ class RayCaster {
 
         return depths
     }
+
+    /**
+     * 3D DDA (Digital Differential Analyzer) Voxel Raycasting.
+     * Steps through 3D integer voxel coordinates in O(1) time per step to test voxel hits.
+     */
+    fun castDDAVoxelRay(
+        ray: Ray3D,
+        voxelGrid: VoxelGrid,
+        maxDistance: Float = 100f
+    ): RayHit3D? {
+        val size = voxelGrid.voxelSize
+        var mapX = kotlin.math.floor(ray.origin.x / size).toInt()
+        var mapY = kotlin.math.floor(ray.origin.y / size).toInt()
+        var mapZ = kotlin.math.floor(ray.origin.z / size).toInt()
+
+        val dirX = ray.dirNormalized.x
+        val dirY = ray.dirNormalized.y
+        val dirZ = ray.dirNormalized.z
+
+        val deltaDistX = if (abs(dirX) < 1e-6f) 1e30f else abs(1.0f / dirX)
+        val deltaDistY = if (abs(dirY) < 1e-6f) 1e30f else abs(1.0f / dirY)
+        val deltaDistZ = if (abs(dirZ) < 1e-6f) 1e30f else abs(1.0f / dirZ)
+
+        var stepX: Int
+        var sideDistX: Float
+        if (dirX < 0) {
+            stepX = -1
+            sideDistX = (ray.origin.x / size - mapX) * deltaDistX
+        } else {
+            stepX = 1
+            sideDistX = (mapX + 1.0f - ray.origin.x / size) * deltaDistX
+        }
+
+        var stepY: Int
+        var sideDistY: Float
+        if (dirY < 0) {
+            stepY = -1
+            sideDistY = (ray.origin.y / size - mapY) * deltaDistY
+        } else {
+            stepY = 1
+            sideDistY = (mapY + 1.0f - ray.origin.y / size) * deltaDistY
+        }
+
+        var stepZ: Int
+        var sideDistZ: Float
+        if (dirZ < 0) {
+            stepZ = -1
+            sideDistZ = (ray.origin.z / size - mapZ) * deltaDistZ
+        } else {
+            stepZ = 1
+            sideDistZ = (mapZ + 1.0f - ray.origin.z / size) * deltaDistZ
+        }
+
+        var hitDistance = 0f
+        var hitSide = 0 // 0=X, 1=Y, 2=Z
+        var steps = 0
+        val maxSteps = (maxDistance / (size * 0.5f)).toInt()
+
+        while (steps < maxSteps) {
+            steps++
+            if (sideDistX < sideDistY && sideDistX < sideDistZ) {
+                sideDistX += deltaDistX
+                mapX += stepX
+                hitDistance = (sideDistX - deltaDistX) * size
+                hitSide = 0
+            } else if (sideDistY < sideDistZ) {
+                sideDistY += deltaDistY
+                mapY += stepY
+                hitDistance = (sideDistY - deltaDistY) * size
+                hitSide = 1
+            } else {
+                sideDistZ += deltaDistZ
+                mapZ += stepZ
+                hitDistance = (sideDistZ - deltaDistZ) * size
+                hitSide = 2
+            }
+
+            if (hitDistance > maxDistance) break
+
+            val voxelType = voxelGrid.getVoxel(mapX, mapY, mapZ)
+            if (voxelType != VoxelType.AIR) {
+                val normal = when (hitSide) {
+                    0 -> Vector3D(if (stepX < 0) 1f else -1f, 0f, 0f)
+                    1 -> Vector3D(0f, if (stepY < 0) 1f else -1f, 0f)
+                    else -> Vector3D(0f, 0f, if (stepZ < 0) 1f else -1f)
+                }
+                val hitPt = ray.pointAt(hitDistance)
+                return RayHit3D(point = hitPt, distance = hitDistance, normal = normal)
+            }
+        }
+
+        return null
+    }
 }
+

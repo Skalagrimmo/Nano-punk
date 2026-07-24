@@ -3924,6 +3924,36 @@ fun VectorViewport(engine: GameEngine, isScanning: Boolean, scanRadiusProgress: 
                 }
             }
 
+            // Render 3D Stealth Field Dampening Hex Aura around player when near wireframe geometry
+            if (engine.isStealthFieldActive) {
+                val pX = camera.x
+                val pY = camera.y - 0.9f
+                val pZ = camera.z
+                val auraRadius = 1.2f + engine.stealthCoverFactor * 0.6f
+                val sides = 6
+                val hexPts = mutableListOf<Point2D>()
+
+                for (s in 0..sides) {
+                    val angle = (s.toFloat() / sides) * 2f * Math.PI.toFloat() + (time * 1.5f)
+                    val hx = pX + auraRadius * kotlin.math.cos(angle)
+                    val hz = pZ + auraRadius * kotlin.math.sin(angle)
+                    val projPt = camera.project(Vector3D(hx, pY, hz), w, h)
+                    if (projPt != null) {
+                        hexPts.add(projPt)
+                    }
+                }
+
+                val auraAlpha = (0.3f + 0.4f * engine.stealthCoverFactor).coerceIn(0.2f, 0.9f)
+                for (i in 0 until hexPts.size - 1) {
+                    drawLine(
+                        color = CyberGreen.copy(alpha = auraAlpha),
+                        start = Offset(hexPts[i].x, hexPts[i].y),
+                        end = Offset(hexPts[i + 1].x, hexPts[i + 1].y),
+                        strokeWidth = 2.5f
+                    )
+                }
+            }
+
             // 3. Draw Game Entities (Drones, Terminals, Upgrades, elevators)
             level.entities.forEach { entity ->
                 if (!entity.active) return@forEach
@@ -4716,7 +4746,7 @@ fun VectorViewport(engine: GameEngine, isScanning: Boolean, scanRadiusProgress: 
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
             ) {
                 Text(
-                    text = if (engine.isSpatialOpenWorldMode) "⚡ OPENWORLD: BSP+OCTREE ON" else "🌐 OPENWORLD: BSP OFF",
+                    text = if (engine.isSpatialOpenWorldMode) "⚡ HYBRID RENDERER: ACTIVE" else "🌐 HYBRID RENDERER: OFF",
                     fontFamily = FontFamily.Monospace,
                     fontSize = 8.sp,
                     fontWeight = FontWeight.Bold
@@ -4724,20 +4754,20 @@ fun VectorViewport(engine: GameEngine, isScanning: Boolean, scanRadiusProgress: 
             }
         }
 
-        // Spatial Engine Telemetry Inspector Overlay (When OpenWorld mode is active)
+        // Hybrid Renderer Telemetry Inspector Overlay (When OpenWorld mode is active)
         if (engine.isSpatialOpenWorldMode) {
             val telem = engine.spatialTelemetry
             Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(top = 62.dp, start = 12.dp)
-                    .background(Color.Black.copy(alpha = 0.75f), RoundedCornerShape(4.dp))
-                    .border(1.dp, CyberAmber.copy(alpha = 0.6f), RoundedCornerShape(4.dp))
+                    .background(Color.Black.copy(alpha = 0.85f), RoundedCornerShape(4.dp))
+                    .border(1.dp, CyberAmber.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
                     .padding(6.dp)
             ) {
                 Column {
                     Text(
-                        text = "⚡ BSP / OCTREE / RAY-CAST ENGINE",
+                        text = "⚡ HYBRID RENDERER (PORTAL+CHUNK+RAYCAST+VOXEL+OCTREE+BSP)",
                         fontFamily = FontFamily.Monospace,
                         fontSize = 8.5.sp,
                         fontWeight = FontWeight.Bold,
@@ -4745,28 +4775,40 @@ fun VectorViewport(engine: GameEngine, isScanning: Boolean, scanRadiusProgress: 
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "WORLD LINES: ${telem.totalWorldLines}  |  RENDERED: ${telem.renderedLinesCount}",
+                        text = "CHUNKS: ${telem.activeChunkCount} ACTIVE  |  VOXELS: ${telem.totalVoxelBlocks} BLOCKS",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 7.5.sp,
+                        color = CyberCyan
+                    )
+                    Text(
+                        text = "PORTALS: ${telem.traversedSectorsCount} SECTORS / ${telem.activePortalsCount} PORTALS",
                         fontFamily = FontFamily.Monospace,
                         fontSize = 7.5.sp,
                         color = CyberGreen
                     )
                     Text(
-                        text = "BSP NODES: ${telem.bspNodeCount} (DEPTH ${telem.bspTreeDepth})  |  OCTREE NODES: ${telem.octreeNodeCount}",
+                        text = "BSP NODES: ${telem.bspNodeCount} (DEPTH ${telem.bspTreeDepth})  |  OCTREE: ${telem.octreeNodeCount} NODES",
                         fontFamily = FontFamily.Monospace,
                         fontSize = 7.5.sp,
                         color = CyberCyan
                     )
                     Text(
-                        text = "CULLING EFFICIENCY: ${String.format("%.1f", telem.cullingEfficiencyPct)}% (${telem.culledLinesCount} CULLED)",
+                        text = "RAYCAST DDA: ${telem.activeRaycastScans} SCANS  |  HIT: ${String.format("%.1f", telem.lastHitDistance)}m",
                         fontFamily = FontFamily.Monospace,
                         fontSize = 7.5.sp,
                         color = Color.White
                     )
                     Text(
-                        text = "RAYCAST HIT: ${String.format("%.1f", telem.lastHitDistance)}m  |  LATENCY: ${String.format("%.2f", telem.frameBuildTimeMs)}ms",
+                        text = "LINES: ${telem.totalWorldLines} WORLD / ${telem.renderedLinesCount} RENDERED (${String.format("%.1f", telem.cullingEfficiencyPct)}% CULLED)",
                         fontFamily = FontFamily.Monospace,
                         fontSize = 7.5.sp,
-                        color = CyberCyan
+                        color = CyberGreen
+                    )
+                    Text(
+                        text = "FRAME BUILD LATENCY: ${String.format("%.2f", telem.frameBuildTimeMs)}ms",
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 7.5.sp,
+                        color = CyberAmber
                     )
                 }
             }
@@ -5318,6 +5360,27 @@ fun TacticalTelemetryHUD(engine: GameEngine) {
             )
         }
 
+        Spacer(modifier = Modifier.height(1.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            val coverPct = (engine.stealthCoverFactor * 100).toInt()
+            val stText = if (engine.isStealthFieldActive) {
+                "STEALTH FIELD: COVER ENGAGED ($coverPct%) | SIGHT ENVELOPE: ${"%.1f".format(engine.effectiveDetectionRadius)}m"
+            } else {
+                "STEALTH FIELD: OPEN AREA | SIGHT ENVELOPE: 12.0m"
+            }
+            val stColor = if (engine.isStealthFieldActive) CyberGreen else CyberCyan.copy(alpha = 0.7f)
+            Text(
+                text = stText,
+                color = stColor,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 8.sp,
+                fontWeight = if (engine.isStealthFieldActive) FontWeight.Bold else FontWeight.Normal
+            )
+        }
+
         Spacer(modifier = Modifier.height(2.dp))
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -5822,6 +5885,24 @@ fun TacticalRadarMap(engine: GameEngine, modifier: Modifier = Modifier) {
                     // x_dir = sin(yaw), y_dir = cos(yaw)
                     val dirX = sin(yawRad).toFloat()
                     val dirY = cos(yawRad).toFloat()
+                    
+                    // Draw Player's Active Stealth Visibility Envelope / Sight Perimeter
+                    val playerVisibilityRadiusPixels = (engine.effectiveDetectionRadius / maxRange) * radarRadius
+                    val stealthColor = if (engine.isStealthFieldActive) CyberGreen else CyberCyan
+                    drawCircle(
+                        color = stealthColor.copy(alpha = if (engine.isStealthFieldActive) 0.15f else 0.08f),
+                        radius = playerVisibilityRadiusPixels,
+                        center = Offset(centerX, centerY)
+                    )
+                    drawCircle(
+                        color = stealthColor.copy(alpha = if (engine.isStealthFieldActive) 0.7f else 0.35f),
+                        radius = playerVisibilityRadiusPixels,
+                        center = Offset(centerX, centerY),
+                        style = Stroke(
+                            width = if (engine.isStealthFieldActive) 1.5f else 1f,
+                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 4f), sweepAngle)
+                        )
+                    )
                     
                     // Draw player directional heading cone (30-degree field of view indicator)
                     val coneLength = 22f
