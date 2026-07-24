@@ -1,0 +1,124 @@
+package com.example.engine
+
+import kotlin.math.cos
+import kotlin.math.sin
+
+class DijkstraPathfinder(private val level: ProceduralLevel, private val floorY: Float) {
+    private val size = 41
+    private val isWalkable = Array(size) { BooleanArray(size) }
+
+    init {
+        // Build walkable representation
+        val map = level.generate_unicode_map(floorY, null)
+        for (x in 0 until size) {
+            val row = map[x]
+            for (z in 0 until size) {
+                if (z < row.length) {
+                    val char = row[z]
+                    // If it is a wall or forcefield, it is not walkable. All other tiles are walkable.
+                    isWalkable[x][z] = (char != '▓' && char != '⚡')
+                } else {
+                    isWalkable[x][z] = false
+                }
+            }
+        }
+    }
+
+    fun isTileWalkable(x: Int, z: Int): Boolean {
+        if (x !in 0 until size || z !in 0 until size) return false
+        return isWalkable[x][z]
+    }
+
+    data class Node(val x: Int, val z: Int, val dist: Float, val parent: Node?) : Comparable<Node> {
+        override fun compareTo(other: Node): Int = this.dist.compareTo(other.dist)
+    }
+
+    fun findPath(start: Vector3D, target: Vector3D): List<Vector3D> {
+        val startX = ((start.x + 20f).coerceIn(0f, 40f).toInt())
+        val startZ = ((start.z + 20f).coerceIn(0f, 40f).toInt())
+        val targetX = ((target.x + 20f).coerceIn(0f, 40f).toInt())
+        val targetZ = ((target.z + 20f).coerceIn(0f, 40f).toInt())
+
+        // If either is not walkable, find closest walkable tile
+        var sX = startX
+        var sZ = startZ
+        if (!isTileWalkable(sX, sZ)) {
+            val closest = findClosestWalkable(sX, sZ)
+            sX = closest.first
+            sZ = closest.second
+        }
+
+        var tX = targetX
+        var tZ = targetZ
+        if (!isTileWalkable(tX, tZ)) {
+            val closest = findClosestWalkable(tX, tZ)
+            tX = closest.first
+            tZ = closest.second
+        }
+
+        val minDists = Array(size) { FloatArray(size) { Float.MAX_VALUE } }
+        val pq = java.util.PriorityQueue<Node>()
+        
+        minDists[sX][sZ] = 0f
+        pq.add(Node(sX, sZ, 0f, null))
+
+        val dirs = arrayOf(
+            Pair(1, 0), Pair(-1, 0), Pair(0, 1), Pair(0, -1),
+            Pair(1, 1), Pair(1, -1), Pair(-1, 1), Pair(-1, -1)
+        )
+
+        var destinationNode: Node? = null
+
+        while (pq.isNotEmpty()) {
+            val curr = pq.poll() ?: continue
+            if (curr.dist > minDists[curr.x][curr.z]) continue
+
+            if (curr.x == tX && curr.z == tZ) {
+                destinationNode = curr
+                break
+            }
+
+            for (dir in dirs) {
+                val nx = curr.x + dir.first
+                val nz = curr.z + dir.second
+                if (nx in 0 until size && nz in 0 until size && isWalkable[nx][nz]) {
+                    // Orthogonal = 1.0, Diagonal = 1.414
+                    val stepCost = if (dir.first != 0 && dir.second != 0) 1.4142f else 1.0f
+                    val nextDist = curr.dist + stepCost
+                    if (nextDist < minDists[nx][nz]) {
+                        minDists[nx][nz] = nextDist
+                        pq.add(Node(nx, nz, nextDist, curr))
+                    }
+                }
+            }
+        }
+
+        val path = mutableListOf<Vector3D>()
+        var temp = destinationNode
+        while (temp != null) {
+            path.add(0, Vector3D(temp.x.toFloat() - 20f, floorY + 1.5f, temp.z.toFloat() - 20f))
+            temp = temp.parent
+        }
+
+        return path
+    }
+
+    private fun findClosestWalkable(gridX: Int, gridZ: Int): Pair<Int, Int> {
+        var bestX = gridX
+        var bestZ = gridZ
+        var minDist = Float.MAX_VALUE
+        for (x in 0 until size) {
+            for (z in 0 until size) {
+                if (isWalkable[x][z]) {
+                    val d = (x - gridX) * (x - gridX) + (z - gridZ) * (z - gridZ)
+                    if (d < minDist) {
+                        minDist = d.toFloat()
+                        bestX = x
+                        bestZ = z
+                    }
+                }
+            }
+        }
+        return Pair(bestX, bestZ)
+    }
+}

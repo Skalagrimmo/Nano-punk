@@ -89,7 +89,9 @@ data class GameEntity(
     var movementRange: Float = 0f,
     var startPos: Vector3D = position,
     var patrolDir: Int = 1,
-    var rotationAngle: Float = 0f
+    var rotationAngle: Float = 0f,
+    var isAlert: Boolean = false,
+    var stunTimer: Float = 0f
 )
 
 enum class EntityType {
@@ -120,48 +122,13 @@ class ProceduralLevel {
         
         val rand = SeededRandom(seed)
 
-        // Generate Floors & Grid (Vector lines)
-        for (fIndex in floorHeights.indices) {
-            val y = floorHeights[fIndex]
-            
-            // Draw floor/ceiling outer grid lines
-            for (x in -20..20 step 4) {
-                lines.add(Line3D(Vector3D(x.toFloat(), y, -20f), Vector3D(x.toFloat(), y, 20f), 0)) // Green grids
-            }
-            for (z in -20..20 step 4) {
-                lines.add(Line3D(Vector3D(-20f, y, z.toFloat()), Vector3D(20f, y, z.toFloat()), 0))
-            }
-
-            // Outer wireframe wall structures
-            // Pillars at corners
-            lines.add(Line3D(Vector3D(-20f, y, -20f), Vector3D(-20f, y + 6f, -20f), 3)) // Cyan pillars
-            lines.add(Line3D(Vector3D(20f, y, -20f), Vector3D(20f, y + 6f, -20f), 3))
-            lines.add(Line3D(Vector3D(-20f, y, 20f), Vector3D(-20f, y + 6f, 20f), 3))
-            lines.add(Line3D(Vector3D(20f, y, 20f), Vector3D(20f, y + 6f, 20f), 3))
-            
-            // Level ceiling perimeter
-            lines.add(Line3D(Vector3D(-20f, y + 6f, -20f), Vector3D(20f, y + 6f, -20f), 0))
-            lines.add(Line3D(Vector3D(20f, y + 6f, -20f), Vector3D(20f, y + 6f, 20f), 0))
-            lines.add(Line3D(Vector3D(20f, y + 6f, 20f), Vector3D(-20f, y + 6f, 20f), 0))
-            lines.add(Line3D(Vector3D(-20f, y + 6f, 20f), Vector3D(-20f, y + 6f, -20f), 0))
-        }
-
-        // Generate vertical support shafts
+        // Generate vertical support shafts (permanent core structure)
         for (i in -15..15 step 10) {
             if (i == 5) continue // Skip center shaft for elevator
             // Main structure pillars
             lines.add(Line3D(Vector3D(i.toFloat(), 0f, -15f), Vector3D(i.toFloat(), 18f, -15f), 3))
             lines.add(Line3D(Vector3D(i.toFloat(), 0f, 15f), Vector3D(i.toFloat(), 18f, 15f), 3))
         }
-
-        // --- ROOM CODES & WALLS (Vertical Hub layout reminiscent of Deus Ex) ---
-        // Let's create complex partitions/corridors on each floor
-        // Floor 0: Desert Entrance, Terminal Room, Security Grid
-        generateRoomPartitions(floorY = 0f, mapSize = 20f, rand = rand)
-        // Floor 1: Central Reactor core, power lines
-        generateRoomPartitions(floorY = 6f, mapSize = 20f, rand = rand)
-        // Floor 2: Collective Hivemind Server Chamber
-        generateRoomPartitions(floorY = 12f, mapSize = 20f, rand = rand)
 
         // --- ELEVATOR ---
         // Generates an elevator shaft in the center of the hub (0, 0)
@@ -258,34 +225,108 @@ class ProceduralLevel {
         ))
     }
 
-    private fun generateRoomPartitions(floorY: Float, mapSize: Float, rand: SeededRandom) {
-        // Create 2 major vector rooms per level
-        // Left side lab / Server pod
-        val y1 = floorY
-        val y2 = floorY + 6f
-        
-        // Left Lab (X: -16 to -8)
-        lines.add(Line3D(Vector3D(-16f, y1, -16f), Vector3D(-16f, y1, -4f), 0))
-        lines.add(Line3D(Vector3D(-16f, y1, -4f), Vector3D(-8f, y1, -4f), 0))
-        lines.add(Line3D(Vector3D(-8f, y1, -4f), Vector3D(-8f, y1, -16f), 0))
-        
-        lines.add(Line3D(Vector3D(-16f, y2, -16f), Vector3D(-16f, y2, -4f), 0))
-        lines.add(Line3D(Vector3D(-16f, y2, -4f), Vector3D(-8f, y2, -4f), 0))
-        lines.add(Line3D(Vector3D(-8f, y2, -4f), Vector3D(-8f, y2, -16f), 0))
+    fun generate_unicode_map(floorY: Float, playerPos: Vector3D? = null): List<String> {
+        val size = 41 // -20 to 20 inclusive
+        val grid = Array(size) { Array(size) { "·" } }
 
-        lines.add(Line3D(Vector3D(-16f, y1, -4f), Vector3D(-16f, y2, -4f), 3))
-        lines.add(Line3D(Vector3D(-8f, y1, -4f), Vector3D(-8f, y2, -4f), 3))
+        // 1. Set outer boundary walls
+        for (i in 0 until size) {
+            grid[0][i] = "▓"
+            grid[size - 1][i] = "▓"
+            grid[i][0] = "▓"
+            grid[i][size - 1] = "▓"
+        }
+
+        // Helper to convert world coordinate to grid index (0 to 40)
+        fun toGrid(world: Float): Int {
+            return (world + 20f).coerceIn(0f, 40f).toInt()
+        }
+
+        // 2. Set Room areas and walls
+        // Left Lab (X: -16 to -8, Z: -16 to -4)
+        val leftX1 = toGrid(-16f)
+        val leftX2 = toGrid(-8f)
+        val leftZ1 = toGrid(-16f)
+        val leftZ2 = toGrid(-4f)
+        for (x in leftX1..leftX2) {
+            for (z in leftZ1..leftZ2) {
+                if (x == leftX1 || x == leftX2 || z == leftZ1 || z == leftZ2) {
+                    grid[x][z] = "▓" // Room walls
+                } else {
+                    grid[x][z] = "◼" // Room floor
+                }
+            }
+        }
 
         // Right Vault (X: 8 to 16, Z: 8 to 16)
-        lines.add(Line3D(Vector3D(8f, y1, 8f), Vector3D(16f, y1, 8f), 0))
-        lines.add(Line3D(Vector3D(16f, y1, 8f), Vector3D(16f, y1, 16f), 0))
-        lines.add(Line3D(Vector3D(16f, y1, 16f), Vector3D(8f, y1, 16f), 0))
+        val rightX1 = toGrid(8f)
+        val rightX2 = toGrid(16f)
+        val rightZ1 = toGrid(8f)
+        val rightZ2 = toGrid(16f)
+        for (x in rightX1..rightX2) {
+            for (z in rightZ1..rightZ2) {
+                if (x == rightX1 || x == rightX2 || z == rightZ1 || z == rightZ2) {
+                    grid[x][z] = "▓" // Room walls
+                } else {
+                    grid[x][z] = "◼" // Room floor
+                }
+            }
+        }
 
-        lines.add(Line3D(Vector3D(8f, y2, 8f), Vector3D(16f, y2, 8f), 0))
-        lines.add(Line3D(Vector3D(16f, y2, 8f), Vector3D(16f, y2, 16f), 0))
-        lines.add(Line3D(Vector3D(16f, y2, 16f), Vector3D(8f, y2, 16f), 0))
+        // 3. Mark corridors (paths leading to rooms and center elevator)
+        for (i in 5..35) {
+            // Horizontal corridor at Z=0 (grid index 20)
+            if (grid[i][20] == "·") grid[i][20] = "░"
+            // Vertical corridor at X=0 (grid index 20)
+            if (grid[20][i] == "·") grid[20][i] = "░"
+        }
+        
+        // Also add paths to room doors
+        // Path from (12, 20) to (12, 10)
+        for (z in 10..20) {
+            if (grid[12][z] == "·") grid[12][z] = "░"
+        }
+        // Path from (28, 20) to (28, 32)
+        for (z in 20..32) {
+            if (grid[28][z] == "·") grid[28][z] = "░"
+        }
 
-        lines.add(Line3D(Vector3D(8f, y1, 8f), Vector3D(8f, y2, 8f), 3))
-        lines.add(Line3D(Vector3D(16f, y1, 8f), Vector3D(16f, y2, 8f), 3))
+        // 4. Place elevator
+        val elevatorGridX = toGrid(0f)
+        val elevatorGridZ = toGrid(0f)
+        grid[elevatorGridX][elevatorGridZ] = "⛶"
+
+        // 5. Place interactive entities on this floor
+        entities.forEach { entity ->
+            if (entity.active && kotlin.math.abs(entity.position.y - floorY) < 2.0f) {
+                val gx = toGrid(entity.position.x)
+                val gz = toGrid(entity.position.z)
+                if (gx in 1 until size - 1 && gz in 1 until size - 1) {
+                    when (entity.type) {
+                        EntityType.DRONE -> grid[gx][gz] = "▲"
+                        EntityType.TERMINAL -> grid[gx][gz] = "💻"
+                        EntityType.FORCEFIELD -> {
+                            grid[gx][gz] = "⚡"
+                            if (grid[gx - 1][gz] == "·" || grid[gx - 1][gz] == "░") grid[gx - 1][gz] = "⚡"
+                            if (grid[gx + 1][gz] == "·" || grid[gx + 1][gz] == "░") grid[gx + 1][gz] = "⚡"
+                        }
+                        EntityType.UPGRADE -> grid[gx][gz] = "⭐"
+                        else -> {}
+                    }
+                }
+            }
+        }
+
+        // 6. Place player icon if provided
+        if (playerPos != null && kotlin.math.abs(playerPos.y - floorY) < 2.0f) {
+            val px = toGrid(playerPos.x)
+            val pz = toGrid(playerPos.z)
+            if (px in 1 until size - 1 && pz in 1 until size - 1) {
+                grid[px][pz] = "웃" // Player avatar symbol
+            }
+        }
+
+        // Convert the grid to List of Strings
+        return grid.map { row -> row.joinToString("") }
     }
 }

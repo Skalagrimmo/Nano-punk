@@ -15,7 +15,7 @@ data class Vector3D(val x: Float, val y: Float, val z: Float) {
     }
 }
 
-data class Line3D(val start: Vector3D, val end: Vector3D, val colorType: Int) // colorType: 0=Green, 1=Amber, 2=Red, 3=Blue
+data class Line3D(val start: Vector3D, val end: Vector3D, val colorType: Int, val chunkX: Int = 999, val chunkZ: Int = 999) // colorType: 0=Green, 1=Amber, 2=Red, 3=Blue
 
 class Camera(
     var x: Float = 0f,
@@ -51,10 +51,22 @@ class Camera(
     ): Point2D? {
         updateCache()
 
+        // Real-time quantum fluctuation perturbing coordinates using trigonometry & wave harmonics
+        val t = System.currentTimeMillis() / 1000.0
+        val qPhase = t * 4.2
+        // Superposition of wave functions representing probability amplitude
+        val ampX = 0.07f * (sin(qPhase + vertex.x * 0.4) * cos(qPhase * 1.3 + vertex.z * 0.6)).toFloat()
+        val ampY = 0.05f * (cos(qPhase * 0.8 + vertex.y * 0.5) * sin(qPhase * 1.7 + vertex.x * 0.4)).toFloat()
+        val ampZ = 0.07f * (sin(qPhase * 1.1 + vertex.z * 0.5) * cos(qPhase * 0.9 + vertex.y * 0.7)).toFloat()
+
+        val qX = vertex.x + ampX
+        val qY = vertex.y + ampY
+        val qZ = vertex.z + ampZ
+
         // Translate relative to camera
-        val tx = vertex.x - x
-        val ty = vertex.y - y
-        val tz = vertex.z - z
+        val tx = qX - x
+        val ty = qY - y
+        val tz = qZ - z
 
         // Rotate horizontal (yaw)
         val x1 = tx * cosY - tz * sinY

@@ -15,6 +15,7 @@ bevy = { version = "0.13.0", default-features = false, features = [
     "bevy_app",
     "bevy_core",
     "bevy_ecs",
+    "bevy_input",
     "android-game-activity", # Android GameActivity support for gamepad/touch input
 ] }
 

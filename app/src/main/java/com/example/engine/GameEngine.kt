@@ -7,9 +7,38 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
 
+data class GameObjective(
+    val id: String,
+    val title: String,
+    val description: String,
+    val targetPosition: Vector3D,
+    val floorIndex: Int,
+    val range: Float = 3.0f,
+    var isCompleted: Boolean = false,
+    val targetEntityId: String? = null
+)
+
 class GameEngine {
     // Player Camera State
     var camera by mutableStateOf(Camera(x = 0f, y = 1.2f, z = -12f, yaw = 0f, pitch = 0f))
+
+    // Stuck & Chunk Loading State properties
+    var lastIntendedMoveTime by mutableStateOf(0L)
+    var lastPositionX by mutableStateOf(0f)
+    var lastPositionZ by mutableStateOf(0f)
+    var lastPositionChangeTime by mutableStateOf(0L)
+    var isPlayerStuck by mutableStateOf(false)
+    var isChunkLoading by mutableStateOf(false)
+
+    fun triggerChunkLoading() {
+        if (!isChunkLoading) {
+            isChunkLoading = true
+            CoroutineScope(Dispatchers.Main).launch {
+                delay(650) // Immersive sector compilation delay
+                isChunkLoading = false
+            }
+        }
+    }
     
     // Performance Metrics
     var fps by mutableStateOf(60)
@@ -21,15 +50,144 @@ class GameEngine {
     var isDetected by mutableStateOf(false)
     var detectedByDroneName by mutableStateOf("")
     var alertProgress by mutableStateOf(0f) // 0 to 100 before capture
+    var stealthDetectionMeter by mutableStateOf(0f) // 0 to 100 stealth tracking
     var isGameOver by mutableStateOf(false)
     var activeTerminal by mutableStateOf<GameEntity?>(null)
     var terminalUnlockedMessage by mutableStateOf("")
     var gameCompleted by mutableStateOf(false)
     
-    // Dynamic Level State
+    // Pause and Debug State
+    var isPaused by mutableStateOf(false)
+    var isDebugPathDrawing by mutableStateOf(true)
+    var isNoclip by mutableStateOf(false)
+    var isInvincible by mutableStateOf(false)
+    var isDashing by mutableStateOf(false)
+    var movementVelocity by mutableStateOf(0f)
+    
+    // Willpower Surge Ability State
+    var isSurgeActive by mutableStateOf(false)
+    var surgeRadius by mutableStateOf(0f)
+    var surgeMaxRadius by mutableStateOf(25f)
+    var surgeOrigin by mutableStateOf(Vector3D(0f, 0f, 0f))
+    var surgeStunCount by mutableStateOf(0)
+    
+    // Willpower Cooldown Recovery State
+    var isRecoveryActive by mutableStateOf(false)
+    var recoverySecondsLeft by mutableStateOf(0f)
+    var lastMovedTime by mutableStateOf(SystemClock.uptimeMillis())
+    var stationaryRecoveryPosX by mutableStateOf(0f)
+    var stationaryRecoveryPosZ by mutableStateOf(0f)
+    private var willpowerAccumulator = 100f
+    
+    // Haptic/Tactile Menu Animation State
+    var menuHapticTriggerTime by mutableStateOf(0L)
+    var menuHapticIntensity by mutableStateOf(0f)
+    
+    fun triggerMenuHaptic(intensity: Float = 1.0f) {
+        menuHapticIntensity = intensity
+        menuHapticTriggerTime = SystemClock.uptimeMillis()
+    }
+    
+    // Objective Management System
+    val objectives = mutableStateListOf<GameObjective>()
+    var activeObjectiveIndex by mutableStateOf(0)
+    var objectiveNotification by mutableStateOf<String?>(null)
+    var objectiveNotificationSubtitle by mutableStateOf<String?>(null)
+    var showObjectiveNotification by mutableStateOf(false)
+    
+    // Dynamic Level & Open-World Spatial Engine
     val level = ProceduralLevel()
+    val worldGenerationPlugin = WorldGenerationPlugin(level)
+    val openWorldEngine = com.example.spatial.OpenWorldEngine()
+    var isSpatialOpenWorldMode by mutableStateOf(false)
+    var spatialTelemetry by mutableStateOf(com.example.spatial.SpatialTelemetry())
     var currentFloorIndex by mutableStateOf(0)
     
+    // Pathfinding & AI Systems
+    private val pathfinders = mutableMapOf<Int, DijkstraPathfinder>()
+    val dronePaths = mutableMapOf<String, List<Vector3D>>()
+    val dronePathIndices = mutableMapOf<String, Int>()
+    private val droneWpIndices = mutableMapOf<String, Int>()
+
+    fun getPathfinder(floorIndex: Int): DijkstraPathfinder {
+        return pathfinders.getOrPut(floorIndex) {
+            val height = level.floorHeights[floorIndex]
+            DijkstraPathfinder(level, height)
+        }
+    }
+
+    fun getFloorIndexFromY(y: Float): Int {
+        var closestIndex = 0
+        var minDiff = Float.MAX_VALUE
+        level.floorHeights.forEachIndexed { index, height ->
+            val diff = kotlin.math.abs(height - y)
+            if (diff < minDiff) {
+                minDiff = diff
+                closestIndex = index
+            }
+        }
+        return closestIndex
+    }
+
+    fun getPatrolWaypoints(floorIndex: Int): List<Vector3D> {
+        return when (floorIndex) {
+            0 -> listOf(
+                Vector3D(-10f, 1.5f, 10f),
+                Vector3D(0f, 1.5f, 12f),
+                Vector3D(0f, 1.5f, 0f),
+                Vector3D(-12f, 1.5f, -10f),
+                Vector3D(-12f, 1.5f, 0f),
+                Vector3D(12f, 1.5f, 12f),
+                Vector3D(12f, 1.5f, 0f)
+            )
+            1 -> listOf(
+                Vector3D(0f, 7.5f, -12f),
+                Vector3D(0f, 7.5f, 0f),
+                Vector3D(0f, 7.5f, 12f),
+                Vector3D(12f, 7.5f, 0f),
+                Vector3D(-12f, 7.5f, 0f),
+                Vector3D(12f, 7.5f, 8f)
+            )
+            2 -> listOf(
+                Vector3D(8f, 13.5f, 8f),
+                Vector3D(0f, 13.5f, 0f),
+                Vector3D(0f, 13.5f, 14f),
+                Vector3D(-8f, 13.5f, 8f),
+                Vector3D(0f, 13.5f, -8f)
+            )
+            else -> listOf(Vector3D(0f, floorIndex * 6f + 1.5f, 0f))
+        }
+    }
+
+    fun hasLineOfSight(dronePos: Vector3D, playerPos: Vector3D, floorIndex: Int): Boolean {
+        if (isSpatialOpenWorldMode) {
+            return openWorldEngine.hasLineOfSight(dronePos, playerPos)
+        }
+        val dx = playerPos.x - dronePos.x
+        val dz = playerPos.z - dronePos.z
+        val dist = kotlin.math.sqrt(dx * dx + dz * dz)
+        
+        if (dist > 12f) return false
+        
+        // Step along the ray in small increments
+        val steps = (dist / 0.25f).toInt()
+        val pathfinder = getPathfinder(floorIndex)
+        
+        for (i in 1 until steps) {
+            val t = i.toFloat() / steps
+            val px = dronePos.x + dx * t
+            val pz = dronePos.z + dz * t
+            
+            val gx = ((px + 20f).coerceIn(0f, 40f).toInt())
+            val gz = ((pz + 20f).coerceIn(0f, 40f).toInt())
+            
+            if (!pathfinder.isTileWalkable(gx, gz)) {
+                return false
+            }
+        }
+        return true
+    }
+
     // Sound loop tracking
     private var lastFootstepTime = 0L
 
@@ -37,25 +195,153 @@ class GameEngine {
         resetGame()
     }
 
+    fun initObjectives() {
+        objectives.clear()
+        objectives.add(
+            GameObjective(
+                id = "decrypt_f0",
+                title = "1. OVERRIDE SECURITY HUB",
+                description = "Locate F0: SUBGRID CONTROL TERMINAL in the West Room (Left Lab). Tap Action to hack it.",
+                targetPosition = Vector3D(-12f, 0.5f, -8f),
+                floorIndex = 0,
+                range = 3.5f,
+                targetEntityId = "terminal_f0_power"
+            )
+        )
+        objectives.add(
+            GameObjective(
+                id = "absorb_f0",
+                title = "2. RETRIEVE NEURAL AMPLIFIER",
+                description = "Go to the East Room (Right Vault) and absorb the glowing WILLPOWER AMPLIFIER CORE.",
+                targetPosition = Vector3D(12f, 1f, -12f),
+                floorIndex = 0,
+                range = 2.0f,
+                targetEntityId = "upgrade_f0_will"
+            )
+        )
+        objectives.add(
+            GameObjective(
+                id = "ascend_f1",
+                title = "3. ASCEND TO FLOOR 1",
+                description = "Navigate to the Central Nano-Lift and activate the elevator to ascend to F1.",
+                targetPosition = Vector3D(0f, 0f, 0f),
+                floorIndex = 0,
+                range = 3.0f,
+                targetEntityId = "elevator_center"
+            )
+        )
+        objectives.add(
+            GameObjective(
+                id = "reactor_f1",
+                title = "4. INTERFACE WITH REACTOR CONSOLE",
+                description = "Secure F1: NANO-REACTOR CONSOLE in the East Room to bypass subgrid gridlocks.",
+                targetPosition = Vector3D(12f, 6.5f, 8f),
+                floorIndex = 1,
+                range = 3.5f,
+                targetEntityId = "terminal_f1_reactor"
+            )
+        )
+        objectives.add(
+            GameObjective(
+                id = "ascend_f2",
+                title = "5. ASCEND TO FLOOR 2",
+                description = "Return to the Central Nano-Lift and ascend to F2: Mother-Node Sanctum.",
+                targetPosition = Vector3D(0f, 6f, 0f),
+                floorIndex = 1,
+                range = 3.0f,
+                targetEntityId = "elevator_center"
+            )
+        )
+        objectives.add(
+            GameObjective(
+                id = "hack_hivecore",
+                title = "6. OVERLINK THE MOTHER-NODE",
+                description = "Reach F2: HIVEMIND MOTHER-NODE in the North Sanctum to complete the override.",
+                targetPosition = Vector3D(0f, 12.5f, 14f),
+                floorIndex = 2,
+                range = 3.5f,
+                targetEntityId = "terminal_f2_hivecore"
+            )
+        )
+        activeObjectiveIndex = 0
+        showObjectiveNotification = false
+        objectiveNotification = null
+        objectiveNotificationSubtitle = null
+    }
+
+    fun triggerObjectiveCompleted(objective: GameObjective) {
+        if (showObjectiveNotification) return
+        objectiveNotification = "OBJECTIVE SECURED"
+        objectiveNotificationSubtitle = objective.title
+        showObjectiveNotification = true
+        AudioSynth.playSound(SoundType.REBOOT)
+        
+        CoroutineScope(Dispatchers.Main).launch {
+            delay(3500)
+            showObjectiveNotification = false
+            activeObjectiveIndex++
+            if (activeObjectiveIndex >= objectives.size) {
+                gameCompleted = true
+            }
+        }
+    }
+
     fun resetGame() {
         level.generate(1337L)
+        worldGenerationPlugin.clear()
+        worldGenerationPlugin.update(camera.x, camera.z)
+        openWorldEngine.buildOpenWorld(1337L)
+        lastIntendedMoveTime = 0L
+        lastPositionX = camera.x
+        lastPositionZ = camera.z
+        lastPositionChangeTime = SystemClock.uptimeMillis()
+        isPlayerStuck = false
+        isChunkLoading = false
         camera = Camera(x = 0f, y = 1.2f, z = -12f, yaw = 0f, pitch = 0f)
         willpower = 100
+        willpowerAccumulator = 100f
+        isRecoveryActive = false
+        recoverySecondsLeft = 0f
+        lastMovedTime = SystemClock.uptimeMillis()
+        stationaryRecoveryPosX = camera.x
+        stationaryRecoveryPosZ = camera.z
         isDetected = false
         detectedByDroneName = ""
         alertProgress = 0f
+        stealthDetectionMeter = 0f
         isGameOver = false
         activeTerminal = null
         terminalUnlockedMessage = ""
         gameCompleted = false
         currentFloorIndex = 0
+        isSurgeActive = false
+        surgeRadius = 0f
+        surgeStunCount = 0
+        
+        isPaused = false
+        isDebugPathDrawing = true
+        isNoclip = false
+        isInvincible = false
+        isDashing = false
+        movementVelocity = 0f
+        
+        dronePaths.clear()
+        dronePathIndices.clear()
+        droneWpIndices.clear()
+        pathfinders.clear()
+
+        initObjectives()
     }
 
     // Handles movement in 3D relative to yaw orientation
     fun movePlayer(forward: Float, strafe: Float) {
-        if (isGameOver || activeTerminal != null) return
+        if (isGameOver || isPaused || activeTerminal != null) return
 
-        val speed = 0.15f
+        if (forward != 0f || strafe != 0f) {
+            lastIntendedMoveTime = SystemClock.uptimeMillis()
+        }
+
+        val speed = if (isDashing) 0.38f else 0.15f
         val cosYaw = cos(camera.yaw)
         val sinYaw = sin(camera.yaw)
 
@@ -67,14 +353,19 @@ class GameEngine {
         val newZ = camera.z + dz
         val currentFloorY = level.floorHeights[currentFloorIndex]
 
-        // Wall & Bounds Collision detection
-        if (newX in -19.5f..19.5f && newZ in -19.5f..19.5f) {
-            // Check partition boundaries (rooms)
-            if (!checkWallCollision(newX, camera.z, currentFloorY)) {
-                camera.x = newX
-            }
-            if (!checkWallCollision(camera.x, newZ, currentFloorY)) {
-                camera.z = newZ
+        if (isNoclip) {
+            camera.x = newX
+            camera.z = newZ
+        } else {
+            // Wall & Bounds Collision detection
+            if (newX in -19.5f..19.5f && newZ in -19.5f..19.5f) {
+                // Check partition boundaries (rooms)
+                if (!checkWallCollision(newX, camera.z, currentFloorY)) {
+                    camera.x = newX
+                }
+                if (!checkWallCollision(camera.x, newZ, currentFloorY)) {
+                    camera.z = newZ
+                }
             }
         }
 
@@ -87,7 +378,7 @@ class GameEngine {
     }
 
     fun rotateCamera(deltaYaw: Float, deltaPitch: Float) {
-        if (isGameOver || activeTerminal != null) return
+        if (isGameOver || isPaused || activeTerminal != null) return
         
         camera.yaw += deltaYaw * 0.005f
         camera.pitch = (camera.pitch + deltaPitch * 0.005f).coerceIn(-1.4f, 1.4f)
@@ -132,6 +423,42 @@ class GameEngine {
         }
     }
 
+    // Moves the player back 2 steps and unfreezes if stuck / game over
+    fun recoverPlayerPosition() {
+        if (isGameOver) {
+            isGameOver = false // Unfreeze if game was over or crashed due to boundary trigger
+        }
+        isPaused = false
+        isPlayerStuck = false
+        triggerMenuHaptic(1.0f)
+        AudioSynth.playSound(SoundType.SCANNER)
+        
+        // Move backward along the camera's current heading
+        val cosYaw = cos(camera.yaw)
+        val sinYaw = sin(camera.yaw)
+        
+        // Move backward by 2 steps (2 * 0.3f = 0.6f)
+        val backDistance = -0.6f
+        val dx = sinYaw * backDistance
+        val dz = cosYaw * backDistance
+        
+        camera = Camera(
+            x = (camera.x + dx).coerceIn(-19f, 19f),
+            y = camera.y,
+            z = (camera.z + dz).coerceIn(-19f, 19f),
+            yaw = camera.yaw,
+            pitch = camera.pitch
+        )
+        
+        // Reset movement tracking timestamps to avoid immediate re-stalling
+        lastPositionX = camera.x
+        lastPositionZ = camera.z
+        lastPositionChangeTime = SystemClock.uptimeMillis()
+        
+        terminalUnlockedMessage = "COGNITIVE OVERRIDE: SECTOR RE-ALIGNED"
+        android.util.Log.d("GameEngine", "RECOVERY_TRIGGERED - Player moved back 2 steps. New position: x=${camera.x}, z=${camera.z}")
+    }
+
     // Check interaction ranges
     fun getTargetEntityInRange(): GameEntity? {
         val currentFloorY = level.floorHeights[currentFloorIndex]
@@ -144,9 +471,60 @@ class GameEngine {
 
     // Standard tick update loop (runs on game coroutine)
     fun updateTicks() {
-        if (isGameOver) return
+        val now = SystemClock.uptimeMillis()
+        
+        // Calculate exact movement velocity since last tick
+        val actualDist = sqrt((camera.x - lastPositionX) * (camera.x - lastPositionX) + (camera.z - lastPositionZ) * (camera.z - lastPositionZ))
+        val targetVelocity = if (actualDist > 0.001f) actualDist else 0f
+        val rawNormalized = (targetVelocity / 0.38f).coerceIn(0f, 1f)
+        movementVelocity = movementVelocity * 0.82f + rawNormalized * 0.18f
 
+        // 1. Log player position every frame as requested
+        android.util.Log.d("GameEngine", "FRAME_LOG - Player pos: x=${camera.x}, y=${camera.y}, z=${camera.z}, floor=$currentFloorIndex, yaw=${camera.yaw}")
+
+        // 2. Check if player is stuck/colliding with a boundary wall
         val currentFloorY = level.floorHeights[currentFloorIndex]
+        val isColliding = checkWallCollision(camera.x, camera.z, currentFloorY)
+        if (isColliding) {
+            android.util.Log.w("GameEngine", "BOUNDARY_COLLISION - Player is colliding with wall boundary at x=${camera.x}, z=${camera.z}")
+        }
+
+        // 3. Stall Detection & Auto-Recovery (2-second check)
+        if (lastIntendedMoveTime > 0L && now - lastIntendedMoveTime < 500) {
+            val distMoved = sqrt((camera.x - lastPositionX) * (camera.x - lastPositionX) + (camera.z - lastPositionZ) * (camera.z - lastPositionZ))
+            if (distMoved > 0.002f) {
+                // Moving successfully
+                lastPositionX = camera.x
+                lastPositionZ = camera.z
+                lastPositionChangeTime = now
+                isPlayerStuck = false
+            } else {
+                // Trying to move but trapped/stuck
+                if (now - lastPositionChangeTime > 2000) {
+                    android.util.Log.w("GameEngine", "AUTO_RECOVERY - Player stuck at (${camera.x}, ${camera.z}) for 2s. Executing auto-recovery.")
+                    isPlayerStuck = true
+                    recoverPlayerPosition()
+                }
+            }
+        } else {
+            // Player is not currently attempting movement
+            lastPositionX = camera.x
+            lastPositionZ = camera.z
+            lastPositionChangeTime = now
+        }
+
+        if (isGameOver || isPaused) return
+
+        worldGenerationPlugin.update(camera.x, camera.z, this)
+
+        // Expand Willpower Surge radial shockwave
+        if (isSurgeActive) {
+            surgeRadius += 45f * 0.016f
+            if (surgeRadius >= surgeMaxRadius) {
+                isSurgeActive = false
+            }
+        }
+
         var closestDroneDistance = 100f
         var detectionDrone: GameEntity? = null
 
@@ -155,23 +533,106 @@ class GameEngine {
 
             when (entity.type) {
                 EntityType.DRONE -> {
-                    // Update drone patrol movement (procedural back and forth)
-                    entity.rotationAngle += 0.05f
-                    
-                    // Simple linear patrol along startPos
-                    val offset = sin(entity.rotationAngle * 0.5f) * entity.movementRange
-                    entity.position = Vector3D(
-                        entity.startPos.x + (if (entity.id.contains("patrol")) offset else 0f),
-                        entity.position.y,
-                        entity.startPos.z + (if (!entity.id.contains("patrol")) offset else 0f)
-                    )
-
-                    // Track if this drone is on player's floor
-                    if (kotlin.math.abs(entity.position.y - currentFloorY) < 2.5f) {
-                        val d = getDistanceToPlayer(entity.position)
-                        if (d < closestDroneDistance) {
-                            closestDroneDistance = d
-                            detectionDrone = entity
+                    if (entity.stunTimer > 0f) {
+                        // Nanobot entity is stunned by Willpower Surge EMP pulse
+                        entity.stunTimer = (entity.stunTimer - 0.016f).coerceAtLeast(0f)
+                        entity.isAlert = false
+                        dronePaths.remove(entity.id)
+                        entity.rotationAngle += 0.25f // Glitching rapid spin
+                    } else {
+                        // Slowly oscillate rotation angle for drone rendering
+                        entity.rotationAngle += 0.05f
+                        
+                        val droneFloorIndex = getFloorIndexFromY(entity.position.y)
+                        val playerPos = Vector3D(camera.x, camera.y, camera.z)
+                        val sameFloor = (droneFloorIndex == currentFloorIndex)
+                        
+                        var canSeePlayer = false
+                        if (sameFloor && !isInvincible && !isDashing) {
+                            val d = getDistanceToPlayer(entity.position)
+                            val los = hasLineOfSight(entity.position, playerPos, droneFloorIndex)
+                            if (los && d < 12.0f) { // 12 meters detection radius under direct line-of-sight
+                                canSeePlayer = true
+                            }
+                        }
+                        
+                        // Pathfinding and Target Management based on alert/detection state
+                        if (canSeePlayer) {
+                            entity.isAlert = true
+                            val path = dronePaths[entity.id]
+                            val pathIndex = dronePathIndices[entity.id] ?: 0
+                            val pathTarget = path?.lastOrNull()
+                            
+                            // Recalculate if no path, finished, or if player has moved far from current path destination
+                            val needsRecalc = path == null || path.isEmpty() || pathIndex >= path.size || 
+                                              pathTarget == null || (kotlin.math.sqrt((pathTarget.x - playerPos.x)*(pathTarget.x - playerPos.x) + (pathTarget.z - playerPos.z)*(pathTarget.z - playerPos.z)) > 1.5f)
+                            
+                            if (needsRecalc) {
+                                val pathfinder = getPathfinder(droneFloorIndex)
+                                val newPath = pathfinder.findPath(entity.position, playerPos)
+                                dronePaths[entity.id] = newPath
+                                dronePathIndices[entity.id] = 0
+                            }
+                        } else {
+                            val path = dronePaths[entity.id]
+                            val pathIndex = dronePathIndices[entity.id] ?: 0
+                            
+                            if (entity.isAlert) {
+                                // If we can't see the player anymore, and we have reached last known player pos
+                                if (path == null || path.isEmpty() || pathIndex >= path.size) {
+                                    entity.isAlert = false
+                                    dronePaths.remove(entity.id)
+                                }
+                            } else {
+                                // Normal patrol waypoint logic
+                                if (path == null || path.isEmpty() || pathIndex >= path.size) {
+                                    val waypoints = getPatrolWaypoints(droneFloorIndex)
+                                    val currentWpIdx = droneWpIndices[entity.id] ?: -1
+                                    val nextWpIdx = (currentWpIdx + 1) % waypoints.size
+                                    droneWpIndices[entity.id] = nextWpIdx
+                                    
+                                    val targetWp = waypoints[nextWpIdx]
+                                    val pathfinder = getPathfinder(droneFloorIndex)
+                                    val newPath = pathfinder.findPath(entity.position, targetWp)
+                                    
+                                    dronePaths[entity.id] = newPath
+                                    dronePathIndices[entity.id] = 0
+                                }
+                            }
+                        }
+                        
+                        // Move the Drone along its active path
+                        val activePath = dronePaths[entity.id]
+                        var activePathIndex = dronePathIndices[entity.id] ?: 0
+                        
+                        if (activePath != null && activePathIndex < activePath.size) {
+                            val targetNode = activePath[activePathIndex]
+                            val dx = targetNode.x - entity.position.x
+                            val dz = targetNode.z - entity.position.z
+                            val dist = kotlin.math.sqrt(dx * dx + dz * dz)
+                            
+                            if (dist < 0.4f) {
+                                dronePathIndices[entity.id] = activePathIndex + 1
+                            } else {
+                                // Nanobots travel faster when alert/detecting the player
+                                val speed = if (entity.isAlert) 3.2f else 1.8f
+                                val step = speed * 0.016f
+                                val ratio = (step / dist).coerceAtMost(1.0f)
+                                entity.position = Vector3D(
+                                    entity.position.x + dx * ratio,
+                                    entity.position.y,
+                                    entity.position.z + dz * ratio
+                                )
+                            }
+                        }
+                        
+                        // Track player detection alert level
+                        if (canSeePlayer) {
+                            val d = getDistanceToPlayer(entity.position)
+                            if (d < closestDroneDistance) {
+                                closestDroneDistance = d
+                                detectionDrone = entity
+                            }
                         }
                     }
                 }
@@ -179,7 +640,7 @@ class GameEngine {
                     // Oscillating laser barrier ranges
                     entity.rotationAngle += 0.02f
                     // Touch detection
-                    if (kotlin.math.abs(entity.position.y - currentFloorY) < 2.0f) {
+                    if (kotlin.math.abs(entity.position.y - currentFloorY) < 2.0f && !isInvincible) {
                         val d = getDistanceToPlayer(entity.position)
                         if (d < entity.range) {
                             // Crossing forcefield without deactivating causes instant alert!
@@ -209,27 +670,76 @@ class GameEngine {
         // Stealth and Alert Logic
         if (detectionDrone != null) {
             val d = closestDroneDistance
-            if (d < 5f) {
-                isDetected = true
-                detectedByDroneName = detectionDrone!!.name
-                
-                // Alert increases faster the closer the player is
-                val alertSpeed = when {
-                    d < 2.0f -> 4.5f
-                    d < 3.5f -> 2.0f
-                    else -> 0.8f
-                }
-                alertProgress = (alertProgress + alertSpeed).coerceAtMost(100f)
-                
-                if (alertProgress >= 100f) {
-                    isGameOver = true
-                    AudioSynth.playSound(SoundType.ALERT)
-                }
-            } else {
-                coolAlert()
+            isDetected = true
+            detectedByDroneName = detectionDrone!!.name
+            
+            // Alert increases faster the closer the player is
+            val alertSpeed = when {
+                d < 2.0f -> 4.5f
+                d < 3.5f -> 2.0f
+                d < 5.0f -> 1.0f
+                else -> 0.4f
+            }
+            alertProgress = (alertProgress + alertSpeed).coerceAtMost(100f)
+            
+            // Fills up as player remains in line of sight
+            val stealthSpeed = when {
+                d < 2.0f -> 5.0f
+                d < 3.5f -> 3.2f
+                d < 5.0f -> 2.0f
+                else -> 1.0f
+            }
+            stealthDetectionMeter = (stealthDetectionMeter + stealthSpeed).coerceAtMost(100f)
+            
+            if (alertProgress >= 100f) {
+                isGameOver = true
+                AudioSynth.playSound(SoundType.ALERT)
             }
         } else {
             coolAlert()
+            // Stealth detection meter cools down when not in line of sight
+            stealthDetectionMeter = (stealthDetectionMeter - 1.2f).coerceAtLeast(0f)
+        }
+
+        // Impede willpower based on stealth detection meter level
+        if (stealthDetectionMeter > 0f && !isInvincible) {
+            val drainAmount = (stealthDetectionMeter / 100f) * 0.32f // gradual drain based on detection level
+            willpowerAccumulator = (willpowerAccumulator - drainAmount).coerceAtLeast(0f)
+            willpower = willpowerAccumulator.toInt()
+        }
+
+        // Objective Management System: Check progress
+        if (activeObjectiveIndex < objectives.size) {
+            val activeObjective = objectives[activeObjectiveIndex]
+            if (currentFloorIndex == activeObjective.floorIndex) {
+                var completedByAction = false
+                if (activeObjective.targetEntityId != null) {
+                    val targetEnt = level.entities.firstOrNull { it.id == activeObjective.targetEntityId }
+                    if (targetEnt != null) {
+                        if (activeObjective.targetEntityId.startsWith("terminal") && !targetEnt.active) {
+                            completedByAction = true
+                        }
+                        if (activeObjective.targetEntityId.startsWith("upgrade") && !targetEnt.active) {
+                            completedByAction = true
+                        }
+                    }
+                }
+
+                val dx = camera.x - activeObjective.targetPosition.x
+                val dz = camera.z - activeObjective.targetPosition.z
+                val dist = kotlin.math.sqrt(dx * dx + dz * dz)
+                
+                val reached = if (activeObjective.targetEntityId == "elevator_center") {
+                    currentFloorIndex != activeObjective.floorIndex
+                } else {
+                    dist < activeObjective.range
+                }
+
+                if (reached || completedByAction) {
+                    activeObjective.isCompleted = true
+                    triggerObjectiveCompleted(activeObjective)
+                }
+            }
         }
 
         // Check if player solved the hivemind core (F2 Core Terminal is active and cleared)
@@ -238,10 +748,147 @@ class GameEngine {
             gameCompleted = true
         }
 
+        // Cooldown-based Willpower Recovery Check
+        val inZone = isInDroneDetectionZone()
+        val hasMoved = kotlin.math.abs(camera.x - stationaryRecoveryPosX) > 0.005f || 
+                       kotlin.math.abs(camera.z - stationaryRecoveryPosZ) > 0.005f
+                       
+        if (hasMoved || inZone) {
+            stationaryRecoveryPosX = camera.x
+            stationaryRecoveryPosZ = camera.z
+            lastMovedTime = now
+            isRecoveryActive = false
+            recoverySecondsLeft = 0f
+            willpowerAccumulator = willpower.toFloat()
+        } else {
+            val stationaryDurationMs = now - lastMovedTime
+            if (stationaryDurationMs >= 5000L) {
+                isRecoveryActive = true
+                recoverySecondsLeft = 5.0f
+                if (willpower < 100) {
+                    willpowerAccumulator = (willpowerAccumulator + 0.25f).coerceAtMost(100f)
+                    willpower = willpowerAccumulator.toInt()
+                }
+            } else {
+                isRecoveryActive = false
+                recoverySecondsLeft = stationaryDurationMs / 1000f
+            }
+        }
+
         // Read Memory usage (Performance optimization target)
         val runtime = Runtime.getRuntime()
         currentMemory = (runtime.totalMemory() - runtime.freeMemory()) / (1024 * 1024)
         activeEntityCount = level.entities.filter { it.active }.size + level.lines.size
+    }
+
+    fun triggerDash() {
+        if (isGameOver || isPaused || activeTerminal != null || isDashing) return
+        if (willpower >= 20) {
+            willpowerAccumulator = (willpowerAccumulator - 20f).coerceAtLeast(0f)
+            willpower = willpowerAccumulator.toInt()
+            isDashing = true
+            
+            // Thrust forward in direction of camera yaw
+            val cosYaw = cos(camera.yaw)
+            val sinYaw = sin(camera.yaw)
+            val leapDist = 2.5f
+            val dx = sinYaw * leapDist
+            val dz = cosYaw * leapDist
+            val targetX = camera.x + dx
+            val targetZ = camera.z + dz
+            val currentFloorY = level.floorHeights[currentFloorIndex]
+            
+            if (isNoclip) {
+                camera.x = targetX
+                camera.z = targetZ
+            } else {
+                val steps = 5
+                for (step in 1..steps) {
+                    val ratio = step.toFloat() / steps
+                    val stepX = camera.x + dx * ratio
+                    val stepZ = camera.z + dz * ratio
+                    if (!checkWallCollision(stepX, stepZ, currentFloorY) && stepX in -19.5f..19.5f && stepZ in -19.5f..19.5f) {
+                        camera.x = stepX
+                        camera.z = stepZ
+                    } else {
+                        break
+                    }
+                }
+            }
+            
+            AudioSynth.playSound(SoundType.SCANNER)
+            
+            CoroutineScope(Dispatchers.Main).launch {
+                delay(1200) // cloaked duration in ms
+                isDashing = false
+            }
+        } else {
+            AudioSynth.playSound(SoundType.ALERT)
+        }
+    }
+
+    fun triggerWillpowerSurge() {
+        if (isGameOver || isPaused || activeTerminal != null) return
+        if (willpower < 15) {
+            triggerMenuHaptic(0.3f)
+            AudioSynth.playSound(SoundType.SCANNER)
+            objectiveNotification = "SURGE FAILED: LOW WILLPOWER"
+            objectiveNotificationSubtitle = "Requires at least 15% Willpower Coupling"
+            showObjectiveNotification = true
+            return
+        }
+
+        val consumedWillpower = willpower
+        // Deplete current willpower gauge completely
+        willpowerAccumulator = 0f
+        willpower = 0
+
+        val playerPos = Vector3D(camera.x, camera.y, camera.z)
+        
+        // Scale radial pulse max radius and stun duration based on depleted willpower
+        val maxRadius = 12f + (consumedWillpower / 100f) * 28f // 12m to 40m pulse range
+        val stunDurationSeconds = 4.0f + (consumedWillpower / 100f) * 8.0f // 4s to 12s stun duration
+
+        surgeOrigin = playerPos
+        surgeMaxRadius = maxRadius
+        surgeRadius = 0.5f
+        isSurgeActive = true
+
+        var stunnedCount = 0
+        level.entities.forEach { entity ->
+            if (entity.active && entity.type == EntityType.DRONE) {
+                val dx = entity.position.x - playerPos.x
+                val dy = entity.position.y - playerPos.y
+                val dz = entity.position.z - playerPos.z
+                val dist = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz)
+                if (dist <= maxRadius) {
+                    entity.stunTimer = stunDurationSeconds
+                    entity.isAlert = false
+                    dronePaths.remove(entity.id)
+                    stunnedCount++
+                }
+            }
+        }
+
+        surgeStunCount = stunnedCount
+
+        triggerMenuHaptic(1.0f)
+        AudioSynth.playSound(SoundType.REBOOT)
+
+        objectiveNotification = "WILLPOWER SURGE UNLEASHED!"
+        objectiveNotificationSubtitle = "Depleted $consumedWillpower% WP | EMP Pulse Stunned $stunnedCount Nanobots (${String.format("%.1f", stunDurationSeconds)}s)"
+        showObjectiveNotification = true
+    }
+
+    fun isInDroneDetectionZone(): Boolean {
+        if (isDetected) return true
+        val currentFloorY = level.floorHeights[currentFloorIndex]
+        return level.entities.any { entity ->
+            entity.active &&
+            entity.type == EntityType.DRONE &&
+            kotlin.math.abs(entity.position.y - currentFloorY) < 2.0f &&
+            getDistanceToPlayer(entity.position) <= entity.range
+        }
     }
 
     private fun coolAlert() {

@@ -28,11 +28,31 @@ import androidx.compose.ui.unit.sp
 import com.example.engine.AudioSynth
 import com.example.engine.SoundType
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun OnboardingScreen(onStartGame: () -> Unit) {
     var logoRotation by remember { mutableStateOf(0f) }
     
+    // Local haptic feedback state for initialization sequence
+    val coroutineScope = rememberCoroutineScope()
+    val hapticAnim = remember { androidx.compose.animation.core.Animatable(0f) }
+    var hapticTime by remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(Unit) {
+        val startTime = android.os.SystemClock.uptimeMillis()
+        while (true) {
+            hapticTime = (android.os.SystemClock.uptimeMillis() - startTime) / 1000f
+            delay(16)
+        }
+    }
+
+    val hapticShakeX = if (hapticAnim.value > 0.01f) {
+        (kotlin.math.sin(hapticTime * 75f) * 14f * hapticAnim.value).dp
+    } else 0.dp
+    val hapticShakeY = if (hapticAnim.value > 0.01f) {
+        (kotlin.math.cos(hapticTime * 65f) * 11f * hapticAnim.value).dp
+    } else 0.dp
+
     // Animate logo wireframe rotation
     LaunchedEffect(Unit) {
         while (true) {
@@ -77,6 +97,7 @@ fun OnboardingScreen(onStartGame: () -> Unit) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .offset(x = hapticShakeX, y = hapticShakeY)
                 .padding(24.dp)
                 .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -232,7 +253,17 @@ fun OnboardingScreen(onStartGame: () -> Unit) {
             Button(
                 onClick = {
                     AudioSynth.playSound(SoundType.REBOOT)
-                    onStartGame()
+                    coroutineScope.launch {
+                        hapticAnim.snapTo(1f)
+                        hapticAnim.animateTo(
+                            targetValue = 0f,
+                            animationSpec = androidx.compose.animation.core.tween(
+                                durationMillis = 450,
+                                easing = androidx.compose.animation.core.LinearEasing
+                            )
+                        )
+                        onStartGame()
+                    }
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = CyberGreen),
                 shape = RoundedCornerShape(2.dp),
@@ -251,6 +282,15 @@ fun OnboardingScreen(onStartGame: () -> Unit) {
             }
 
             Spacer(modifier = Modifier.height(30.dp))
+        }
+
+        // Tactile white/green high-voltage flash overlay
+        if (hapticAnim.value > 0.01f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.White.copy(alpha = 0.75f * hapticAnim.value))
+            )
         }
     }
 }

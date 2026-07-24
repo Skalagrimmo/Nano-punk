@@ -8,6 +8,7 @@ import android.os.Build
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlin.math.sin
 
 object AudioSynth {
@@ -16,7 +17,11 @@ object AudioSynth {
     private var appContext: Context? = null
 
     fun init(context: Context) {
-        appContext = context.applicationContext
+        appContext = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            context.applicationContext.createAttributionContext("game_audio")
+        } else {
+            context.applicationContext
+        }
     }
 
     fun playSound(type: SoundType) {
@@ -35,7 +40,7 @@ object AudioSynth {
         }
     }
 
-    private fun playTone(
+    private suspend fun playTone(
         frequencies: List<Float>, 
         durationMs: Int, 
         isSquareWave: Boolean = false,
@@ -82,18 +87,22 @@ object AudioSynth {
             .setBufferSizeInBytes(buffer.size * 2)
             .setTransferMode(AudioTrack.MODE_STATIC)
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            appContext?.let { builder.setContext(it) }
+        }
+
         val audioTrack = builder.build()
 
         audioTrack.write(buffer, 0, buffer.size)
         audioTrack.play()
         
         // Wait and release
-        Thread.sleep(durationMs.toLong() + 50)
+        delay(durationMs.toLong() + 50)
         audioTrack.stop()
         audioTrack.release()
     }
 
-    private fun playScannerSweep() {
+    private suspend fun playScannerSweep() {
         // High-pitch sliding sine wave sweep
         val durationMs = 300
         val numSamples = (SAMPLE_RATE * (durationMs / 1000.0)).toInt()
@@ -111,12 +120,12 @@ object AudioSynth {
 
         val track = createStaticTrack(buffer)
         track.play()
-        Thread.sleep(350)
+        delay(350)
         track.stop()
         track.release()
     }
 
-    private fun playHackBuzz() {
+    private suspend fun playHackBuzz() {
         // Harsh noise / low-frequency square wave buzz
         playTone(listOf(110f, 165f), 400, isSquareWave = true) { i, max ->
             val step = i / (max / 4)
@@ -124,7 +133,7 @@ object AudioSynth {
         }
     }
 
-    private fun playAlertSiren() {
+    private suspend fun playAlertSiren() {
         // Sliding dual-siren alert tones
         val durationMs = 800
         val numSamples = (SAMPLE_RATE * (durationMs / 1000.0)).toInt()
@@ -145,17 +154,17 @@ object AudioSynth {
 
         val track = createStaticTrack(buffer)
         track.play()
-        Thread.sleep(850)
+        delay(850)
         track.stop()
         track.release()
     }
 
-    private fun playRebootChords() {
+    private suspend fun playRebootChords() {
         // Major, uplifting 8-bit synthetic chord (reboot success!)
         playTone(listOf(261.63f, 329.63f, 392.00f, 523.25f), 500, isSquareWave = false)
     }
 
-    private fun playFootstepChirp() {
+    private suspend fun playFootstepChirp() {
         // Quiet short noise click
         playTone(listOf(80f), 40, isSquareWave = true) { i, max ->
             1.0f - (i.toFloat() / max)
@@ -179,6 +188,10 @@ object AudioSynth {
             )
             .setBufferSizeInBytes(buffer.size * 2)
             .setTransferMode(AudioTrack.MODE_STATIC)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            appContext?.let { builder.setContext(it) }
+        }
 
         val track = builder.build()
         
