@@ -7,14 +7,18 @@ import android.media.AudioTrack
 import android.os.Build
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.floor
 import kotlin.math.sin
 
 object AudioSynth {
     private const val SAMPLE_RATE = 22050
     private val scope = CoroutineScope(Dispatchers.Default)
     private var appContext: Context? = null
+    private var staticLoopJob: Job? = null
+    private var lastInterferencePct: Float = 0f
 
     fun init(context: Context) {
         appContext = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -24,7 +28,7 @@ object AudioSynth {
         }
     }
 
-    fun playSound(type: SoundType) {
+    fun playSound(type: SoundType, interferenceLevel: Float = 0f) {
         scope.launch {
             try {
                 when (type) {
@@ -33,11 +37,103 @@ object AudioSynth {
                     SoundType.ALERT -> playAlertSiren()
                     SoundType.REBOOT -> playRebootChords()
                     SoundType.FOOTSTEP -> playFootstepChirp()
+                    SoundType.NANOBOT_STATIC -> playNanobotStatic(interferenceLevel)
                 }
             } catch (e: Exception) {
                 // Fail gracefully if audio track is blocked or unavailable
             }
         }
+    }
+
+    /**
+     * Starts background procedural audio generator that continuously synthesizes
+     * low-bit static ambient sounds with pitch, pulse frequency, and bit-crush intensity
+     * proportional to current nanobot interference levels.
+     */
+    fun startNanobotAmbientStaticGenerator(interferenceProvider: () -> Float) {
+        if (staticLoopJob?.isActive == true) return
+        staticLoopJob = scope.launch {
+            while (true) {
+                try {
+                    val pct = interferenceProvider().coerceIn(0f, 100f)
+                    lastInterferencePct = pct
+                    if (pct > 1.5f) { // Active nanobot signal interference present
+                        playNanobotStatic(pct)
+                        // Frequency of static pulses increases as interference climbs
+                        val intervalMs = (240L - (pct * 2.0f).toLong()).coerceAtLeast(35L)
+                        delay(intervalMs)
+                    } else {
+                        delay(250L)
+                    }
+                } catch (e: Exception) {
+                    delay(300L)
+                }
+            }
+        }
+    }
+
+    /**
+     * Procedural Low-Bit Synthesis for Nanobot Static Ambient Sound.
+     * Uses LFSR (Linear Feedback Shift Register) 8-bit chip noise, bit-depth quantization (3-bit..6-bit),
+     * and carrier wave frequency modulation scaling from 100Hz growl to 3500Hz high-frequency static.
+     */
+    suspend fun playNanobotStatic(interferencePct: Float) {
+        val level = interferencePct.coerceIn(0f, 100f)
+        val durationMs = (120 + (level * 0.8f).toInt()).coerceAtMost(220)
+        val numSamples = (SAMPLE_RATE * (durationMs / 1000.0)).toInt()
+        if (numSamples <= 0) return
+
+        val buffer = ShortArray(numSamples)
+
+        // 1. Frequency Modulation parameters based on Nanobot Interference Level
+        // Base carrier frequency ramps from 110Hz up to 3400Hz
+        val baseFreq = 110f + (level / 100f) * 3290f
+        // Noise pulse frequency rate (modulation speed)
+        val pulseRate = 3f + (level / 100f) * 38f
+        
+        // Low-bit quantization depth (3-bit for intense disruption, 4-bit/6-bit for milder)
+        val bitDepth = when {
+            level > 70f -> 3
+            level > 35f -> 4
+            else -> 6
+        }
+        val quantizeSteps = (1 shl bitDepth).toFloat()
+
+        // 8-bit LFSR pseudo-random noise hardware seed
+        var lfsr = 0xACE1
+
+        for (i in 0 until numSamples) {
+            val t = i.toFloat() / SAMPLE_RATE
+
+            // Step LFSR 8-bit noise register
+            val bit = ((lfsr shr 0) xor (lfsr shr 2) xor (lfsr shr 3) xor (lfsr shr 5)) and 1
+            lfsr = (lfsr shr 1) or (bit shl 15)
+            val lfsrNoise = ((lfsr and 0xFF) / 127.5f) - 1.0f
+
+            // Frequency modulating carrier square wave
+            val freqMod = baseFreq + sin(2.0 * Math.PI * pulseRate * t).toFloat() * (baseFreq * 0.45f)
+            val angle = 2.0 * Math.PI * freqMod * t
+            val squareWave = if (sin(angle) >= 0.0) 1.0f else -1.0f
+
+            // Blend 8-bit LFSR static noise with modulating carrier
+            val rawSample = lfsrNoise * 0.65f + squareWave * 0.35f
+
+            // Apply Low-Bit Quantization / Bitcrush filter
+            val quantizedSample = (floor(rawSample * quantizeSteps) / quantizeSteps).coerceIn(-1.0f, 1.0f)
+
+            // Dynamic volume envelope scaled by nanobot signal interference
+            val volume = (0.04f + (level / 100f) * 0.32f).coerceIn(0.02f, 0.38f)
+            val envelope = 1.0f - (i.toFloat() / numSamples) * 0.3f // slight tail fade
+            
+            val finalVal = (quantizedSample * 32767.0f * volume * envelope).toInt().coerceIn(-32768, 32767)
+            buffer[i] = finalVal.toShort()
+        }
+
+        val track = createStaticTrack(buffer)
+        track.play()
+        delay(durationMs.toLong() + 20L)
+        track.stop()
+        track.release()
     }
 
     private suspend fun playTone(
@@ -205,5 +301,6 @@ enum class SoundType {
     HACK,
     ALERT,
     REBOOT,
-    FOOTSTEP
+    FOOTSTEP,
+    NANOBOT_STATIC
 }

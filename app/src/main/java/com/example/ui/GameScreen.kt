@@ -17,6 +17,8 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -38,6 +40,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.viewmodel.GameViewModel
+import com.example.viewmodel.WillpowerUiState
 import com.example.engine.*
 import com.example.network.GeminiClient
 import kotlinx.coroutines.delay
@@ -63,6 +69,7 @@ private const val GLITCH_SHADER_SRC = """
     uniform float glitchAmount;
     uniform float velocity;
     uniform float stealthFocus;
+    uniform float willpowerDrain;
 
     float rand(float2 co) {
         return fract(sin(dot(co, float2(12.9898, 78.233))) * 43758.5453);
@@ -160,13 +167,45 @@ private const val GLITCH_SHADER_SRC = """
             color.rgb = mix(color.rgb, violetTint, tintBlend);
         }
 
+        // 8. Shader-based nanobot interference screen edge purple tint as willpower drains
+        if (willpowerDrain > 0.01) {
+            float2 centerUV = float2(0.5, 0.5);
+            float distFromCenter = length(uv - centerUV) * 1.414;
+            
+            // Vignette factor focusing on outer screen edges
+            float edgeVignette = smoothstep(0.32, 0.98, distFromCenter);
+            
+            // Pulsing nanobot signal interference wave effect
+            float nanobotPulse = 0.85 + 0.15 * sin(time * 24.0 + fragCoord.y * 0.08);
+            float edgeIntensity = edgeVignette * willpowerDrain * nanobotPulse;
+            
+            if (edgeIntensity > 0.01) {
+                // Vibrant electric purple / neon magenta-purple nanobot interference color
+                float3 purpleEdgeColor = float3(0.68, 0.05, 0.95);
+                
+                // Add high-frequency static noise on border pixels as willpower drops lower
+                if (willpowerDrain > 0.35) {
+                    float borderNoise = (rand(fragCoord * time) - 0.5) * 0.30 * willpowerDrain;
+                    purpleEdgeColor += float3(borderNoise, borderNoise * 0.15, borderNoise * 1.25);
+                }
+                
+                // Mix electric purple tint into screen edges
+                color.rgb = mix(color.rgb, purpleEdgeColor, clamp(edgeIntensity * 0.85, 0.0, 0.90));
+            }
+        }
+
         return color;
     }
 """
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GameScreen(engine: GameEngine, onBackToOnboarding: () -> Unit) {
+fun GameScreen(
+    engine: GameEngine,
+    onBackToOnboarding: () -> Unit,
+    gameViewModel: GameViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
+) {
+    val willpowerUiState by gameViewModel.uiState.collectAsStateWithLifecycle()
     val coroutineScope = rememberCoroutineScope()
     var isScanning by remember { mutableStateOf(false) }
     var scanWaveRadius by remember { mutableStateOf(0f) }
@@ -183,7 +222,9 @@ fun GameScreen(engine: GameEngine, onBackToOnboarding: () -> Unit) {
             val now = SystemClock.uptimeMillis()
             val elapsed = now - lastTime
             if (elapsed >= 16) {
+                val dt = elapsed / 1000f
                 engine.updateTicks()
+                gameViewModel.updateWillpowerTick(engine, dt)
                 // Simple FPS calculation
                 engine.fps = (1000f / elapsed).toInt().coerceIn(1, 60)
                 lastTime = now
@@ -201,6 +242,7 @@ fun GameScreen(engine: GameEngine, onBackToOnboarding: () -> Unit) {
                 delay(16)
             }
             isScanning = false
+            gameViewModel.onScanAnimationCompleted()
         }
     }
 
@@ -243,59 +285,71 @@ fun GameScreen(engine: GameEngine, onBackToOnboarding: () -> Unit) {
             .windowInsetsPadding(WindowInsets.safeDrawing),
         containerColor = DarkSpace
     ) { innerPadding ->
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            // Main HUD grid splitting controls and rendering viewport
-            if (isTablet) {
-                // Tablet layout - horizontal split (List-Detail equivalent for tactical screens)
+            val screenW = maxWidth
+            val screenH = maxHeight
+            val isLandscape = screenW > screenH
+            val isWideLayout = isLandscape || screenW >= 600.dp
+
+            // Main HUD grid splitting controls and rendering viewport dynamically based on display metrics
+            if (isWideLayout) {
+                // Wide / Landscape / Tablet layout - side-by-side adaptive split
                 Row(modifier = Modifier.fillMaxSize()) {
                     Box(
                         modifier = Modifier
-                            .weight(1.5f)
+                            .weight(if (screenW >= 800.dp) 2.0f else 1.4f)
                             .fillMaxHeight()
                             .border(1.dp, CyberGreen.copy(alpha = 0.3f))
                     ) {
                         VectorViewport(engine, isScanning, scanWaveRadius)
-                        VectorWireframeHUDLayer(engine = engine, modifier = Modifier.fillMaxSize())
+                        VectorWireframeHUDLayer(engine = engine, isScanning = isScanning, scanProgress = scanWaveRadius, modifier = Modifier.fillMaxSize())
                     }
                     Column(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
                             .offset(x = hapticShakeX, y = hapticShakeY)
-                            .background(Color.Black.copy(alpha = 0.8f))
+                            .background(Color.Black.copy(alpha = 0.85f))
                             .border(
                                 width = 1.dp,
                                 color = if (hapticAnim.value > 0.1f) Color.White.copy(alpha = 0.4f) else CyberGreen.copy(alpha = 0.2f)
                             )
-                            .padding(12.dp)
+                            .verticalScroll(rememberScrollState())
+                            .padding(if (screenH < 400.dp) 4.dp else 8.dp)
                     ) {
                         TacticalTelemetryHUD(engine)
-                        Spacer(modifier = Modifier.weight(1f))
-                        StealthControlPanel(engine, onScan = {
-                            isScanning = true
-                            engine.triggerMenuHaptic(0.8f) // Scan haptic spike
-                            AudioSynth.playSound(SoundType.SCANNER)
-                            engine.recoverPlayerPosition()
-                        })
-                        Spacer(modifier = Modifier.height(16.dp))
+                        Spacer(modifier = Modifier.height(4.dp))
+                        StealthControlPanel(
+                            engine = engine,
+                            willpowerUiState = willpowerUiState,
+                            onScan = {
+                                isScanning = true
+                                gameViewModel.scanNanobots(engine)
+                                engine.triggerMenuHaptic(0.8f) // Scan haptic spike
+                                AudioSynth.playSound(SoundType.SCANNER)
+                                AudioSynth.playSound(SoundType.NANOBOT_STATIC, engine.getNanobotSignalInterference())
+                                engine.recoverPlayerPosition()
+                            }
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
                         VirtualController(engine)
                     }
                 }
             } else {
-                // Mobile layout - vertical stacked layout
+                // Portrait mobile / small display layout - vertical stacked layout
                 Column(modifier = Modifier.fillMaxSize()) {
                     Box(
                         modifier = Modifier
-                            .weight(1.6f)
+                            .weight(if (screenH >= 700.dp) 1.6f else 1.2f)
                             .fillMaxWidth()
                             .border(1.dp, CyberGreen.copy(alpha = 0.3f))
                     ) {
                         VectorViewport(engine, isScanning, scanWaveRadius)
-                        VectorWireframeHUDLayer(engine = engine, modifier = Modifier.fillMaxSize())
+                        VectorWireframeHUDLayer(engine = engine, isScanning = isScanning, scanProgress = scanWaveRadius, modifier = Modifier.fillMaxSize())
                     }
                     Column(
                         modifier = Modifier
@@ -307,17 +361,24 @@ fun GameScreen(engine: GameEngine, onBackToOnboarding: () -> Unit) {
                                 width = 1.dp,
                                 color = if (hapticAnim.value > 0.1f) Color.White.copy(alpha = 0.4f) else Color.Transparent
                             )
+                            .verticalScroll(rememberScrollState())
                             .padding(4.dp)
                     ) {
                         TacticalTelemetryHUD(engine)
                         Spacer(modifier = Modifier.height(4.dp))
-                        StealthControlPanel(engine, onScan = {
-                            isScanning = true
-                            engine.triggerMenuHaptic(0.8f) // Scan haptic spike
-                            AudioSynth.playSound(SoundType.SCANNER)
-                            engine.recoverPlayerPosition()
-                        })
-                        Spacer(modifier = Modifier.weight(1f))
+                        StealthControlPanel(
+                            engine = engine,
+                            willpowerUiState = willpowerUiState,
+                            onScan = {
+                                isScanning = true
+                                gameViewModel.scanNanobots(engine)
+                                engine.triggerMenuHaptic(0.8f) // Scan haptic spike
+                                AudioSynth.playSound(SoundType.SCANNER)
+                                AudioSynth.playSound(SoundType.NANOBOT_STATIC, engine.getNanobotSignalInterference())
+                                engine.recoverPlayerPosition()
+                            }
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
                         VirtualController(engine)
                     }
                 }
@@ -1036,6 +1097,22 @@ fun VectorViewport(engine: GameEngine, isScanning: Boolean, scanRadiusProgress: 
         android.graphics.Paint().apply {
             color = android.graphics.Color.CYAN
             textSize = 16f
+            typeface = android.graphics.Typeface.MONOSPACE
+            isAntiAlias = true
+        }
+    }
+    val scanCoordPaint = remember {
+        android.graphics.Paint().apply {
+            color = android.graphics.Color.GREEN
+            textSize = 12f
+            typeface = android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD)
+            isAntiAlias = true
+        }
+    }
+    val scanCoordSubPaint = remember {
+        android.graphics.Paint().apply {
+            color = android.graphics.Color.CYAN
+            textSize = 10f
             typeface = android.graphics.Typeface.MONOSPACE
             isAntiAlias = true
         }
@@ -1843,7 +1920,7 @@ fun VectorViewport(engine: GameEngine, isScanning: Boolean, scanRadiusProgress: 
                                         ctx.restore();
                                     }
 
-                                    // 3. User-triggered Sector Tactical Sweep Overlay
+                                    // 3. User-triggered 80s Radar Scan Line Animation (Nanobot Signal Sweep)
                                     if (scanActive) {
                                         scanProgress += 0.015;
                                         if (scanProgress > 1.0) {
@@ -1851,44 +1928,74 @@ fun VectorViewport(engine: GameEngine, isScanning: Boolean, scanRadiusProgress: 
                                             scanProgress = -1.0;
                                             var lp = document.getElementById('log-panel');
                                             if (lp) {
-                                                lp.innerHTML = 'SYSTEM SCAN COMPLETE.<br>GEOMETRY SYNCHRONIZED.';
+                                                lp.innerHTML = '80s RADAR SWEEP COMPLETE.<br>NANOBOT SIGNALS LOCATED.';
                                             }
                                         } else {
                                             var scanY = scanProgress * height;
+                                            var tSec = Date.now() / 1000.0;
                                             
-                                            // Glowing scanning horizontal line
-                                            ctx.strokeStyle = 'rgba(0, 255, 255, 0.8)';
-                                            ctx.lineWidth = 3;
-                                            ctx.shadowColor = '#00ffff';
-                                            ctx.shadowBlur = 12;
+                                            // 1. Trailing Retro Radar Wave Glow Gradient
+                                            var trailH = Math.max(90.0, height * 0.32);
+                                            var grad = ctx.createLinearGradient(0, Math.max(0, scanY - trailH), 0, scanY);
+                                            grad.addColorStop(0, 'rgba(0, 255, 102, 0.0)');
+                                            grad.addColorStop(0.6, 'rgba(0, 255, 255, 0.08)');
+                                            grad.addColorStop(1.0, 'rgba(0, 255, 102, 0.28)');
+                                            ctx.fillStyle = grad;
+                                            ctx.fillRect(0, Math.max(0, scanY - trailH), width, Math.min(height, scanY) - Math.max(0, scanY - trailH));
+                                            
+                                            // 2. Concentric Pulsing Radar Target Rings
+                                            ctx.save();
+                                            var cxR = width / 2;
+                                            var cyR = height / 2;
+                                            var maxRadarR = Math.sqrt(width * width + height * height) * 0.5;
+                                            var curR = maxRadarR * scanProgress;
+                                            ctx.strokeStyle = 'rgba(0, 255, 102, ' + (0.7 * (1.0 - scanProgress)) + ')';
+                                            ctx.lineWidth = 2.5;
+                                            ctx.setLineDash([14, 10]);
+                                            ctx.beginPath();
+                                            ctx.arc(cxR, cyR, curR, 0, Math.PI * 2);
+                                            ctx.stroke();
+                                            ctx.restore();
+                                            
+                                            // 3. Sweeping High-Intensity Beam Line & Oscillating Nanobot Frequency Wave
+                                            ctx.strokeStyle = '#00ff66';
+                                            ctx.lineWidth = 3.5;
+                                            ctx.shadowColor = '#00ff66';
+                                            ctx.shadowBlur = 14;
                                             ctx.beginPath();
                                             ctx.moveTo(0, scanY);
-                                            ctx.lineTo(width, scanY);
-                                            ctx.stroke();
-                                            ctx.shadowBlur = 0; // Reset shadow
-                                            
-                                            // Scanline sweep fill (semi-transparent trailing gradient)
-                                            var grad = ctx.createLinearGradient(0, scanY - 120, 0, scanY);
-                                            grad.addColorStop(0, 'rgba(0, 255, 255, 0.0)');
-                                            grad.addColorStop(0.7, 'rgba(0, 255, 255, 0.03)');
-                                            grad.addColorStop(1.0, 'rgba(0, 255, 255, 0.15)');
-                                            ctx.fillStyle = grad;
-                                            ctx.fillRect(0, Math.max(0, scanY - 120), width, Math.min(height, scanY) - Math.max(0, scanY - 120));
-                                            
-                                            // Screen-space digital CRT noise lines
-                                            ctx.strokeStyle = 'rgba(0, 255, 255, 0.04)';
-                                            ctx.lineWidth = 1;
-                                            ctx.beginPath();
-                                            for (var sy3 = 0; sy3 < height; sy3 += 10) {
-                                                ctx.moveTo(0, sy3);
-                                                ctx.lineTo(width, sy3);
+                                            var segs = 80;
+                                            var stepX = width / segs;
+                                            for (var sIdx = 0; sIdx <= segs; sIdx++) {
+                                                var px = sIdx * stepX;
+                                                var waveAmp = 1.0 - Math.abs(px - width / 2) / (width / 2);
+                                                var signalWave = Math.sin(px * 0.08 + tSec * 40.0) * Math.cos(tSec * 25.0) * 16.0 * waveAmp;
+                                                ctx.lineTo(px, scanY + signalWave);
                                             }
                                             ctx.stroke();
+                                            ctx.shadowBlur = 0;
                                             
-                                            // Text indicator overlaying the scanline
-                                            ctx.fillStyle = 'rgba(0, 255, 255, 0.7)';
-                                            ctx.font = '10px monospace';
-                                            ctx.fillText('⚡ SWEEPING SECTOR GRID: ' + (scanProgress * 100).toFixed(0) + '%', 20, scanY - 10);
+                                            // 4. Target Signal Ping Blips along Sweep Line
+                                            for (var pIdx = 0; pIdx < 5; pIdx++) {
+                                                var pingX = (Math.sin(pIdx * 37.2 + tSec * 2.0) * 0.42 + 0.5) * width;
+                                                var pingY = scanY - (pIdx * 14.0);
+                                                if (pingY >= 0 && pingY <= height) {
+                                                    var pAlpha = (1.0 - scanProgress) * (0.6 + 0.4 * Math.sin(tSec * 18.0 + pIdx));
+                                                    ctx.fillStyle = 'rgba(255, 0, 255, ' + pAlpha + ')';
+                                                    ctx.beginPath();
+                                                    ctx.arc(pingX, pingY, 6, 0, Math.PI * 2);
+                                                    ctx.fill();
+                                                    ctx.strokeStyle = 'rgba(255, 255, 255, ' + pAlpha + ')';
+                                                    ctx.lineWidth = 1;
+                                                    ctx.strokeRect(pingX - 8, pingY - 8, 16, 16);
+                                                }
+                                            }
+                                            
+                                            // 5. Monospace Retro Scanning HUD Text Overlay
+                                            ctx.fillStyle = '#00ff66';
+                                            ctx.font = 'bold 11px monospace';
+                                            var sweepFreq = (140.0 + scanProgress * 28.5).toFixed(1);
+                                            ctx.fillText('⚡ 80s RADAR SWEEP: ' + sweepFreq + ' MHz | SEARCHING NANOBOT SIGNALS... [' + (scanProgress * 100).toFixed(0) + '%]', 20, Math.max(25, scanY - 12));
                                         }
                                     }
                                     
@@ -1917,6 +2024,39 @@ fun VectorViewport(engine: GameEngine, isScanning: Boolean, scanRadiusProgress: 
                                         ctx.beginPath();
                                         ctx.arc(rx, ry, rMin * 1.05, 0, Math.PI * 2);
                                         ctx.stroke();
+                                        
+                                        ctx.restore();
+                                    }
+                                    
+                                    // 3.8 Nanobot Willpower Drain Screen Edge Purple Tint Effect
+                                    var wpVal = window.AndroidInterface.getWillpower ? window.AndroidInterface.getWillpower() : 100;
+                                    var wpDrain = Math.max(0.0, Math.min(1.0, (100 - wpVal) / 100.0));
+                                    if (wpDrain > 0.01) {
+                                        ctx.save();
+                                        var cx = width / 2;
+                                        var cy = height / 2;
+                                        var outerR = Math.max(width, height) * 0.72;
+                                        var innerR = outerR * (1.0 - wpDrain * 0.55);
+                                        
+                                        var timeSec = Date.now() / 1000.0;
+                                        var pulse = 0.85 + 0.15 * Math.sin(timeSec * 22.0);
+                                        var alpha = Math.min(0.85, wpDrain * 0.78 * pulse);
+                                        
+                                        var purpleGrad = ctx.createRadialGradient(cx, cy, innerR, cx, cy, outerR);
+                                        purpleGrad.addColorStop(0, 'rgba(0, 0, 0, 0.0)');
+                                        purpleGrad.addColorStop(0.5, 'rgba(138, 43, 226, ' + (alpha * 0.6) + ')');
+                                        purpleGrad.addColorStop(1.0, 'rgba(255, 0, 255, ' + alpha + ')');
+                                        
+                                        ctx.fillStyle = purpleGrad;
+                                        ctx.fillRect(0, 0, width, height);
+                                        
+                                        // Nanobot edge static border lines when willpower is low
+                                        if (wpDrain > 0.35) {
+                                            ctx.strokeStyle = 'rgba(255, 0, 255, ' + (alpha * 0.8) + ')';
+                                            ctx.lineWidth = 2;
+                                            var noiseOffset = Math.sin(timeSec * 35.0) * 8.0;
+                                            ctx.strokeRect(4 + noiseOffset, 4 + noiseOffset, width - 8 - noiseOffset*2, height - 8 - noiseOffset*2);
+                                        }
                                         
                                         ctx.restore();
                                     }
@@ -3693,6 +3833,8 @@ fun VectorViewport(engine: GameEngine, isScanning: Boolean, scanRadiusProgress: 
                                     (1.0f - (engine.stealthDetectionMeter / 100f)).coerceIn(0.0f, 1.0f)
                                 }
                                 shader.setFloatUniform("stealthFocus", stealthFocus)
+                                val willpowerDrain = ((100f - engine.willpowerAccumulator) / 100f).coerceIn(0.0f, 1.0f)
+                                shader.setFloatUniform("willpowerDrain", willpowerDrain)
                                 renderEffect = RenderEffect.createRuntimeShaderEffect(shader, "composable").asComposeRenderEffect()
                             } catch (e: Exception) {
                                 // Fallback gracefully on any shader compilation or API level issues
@@ -4584,17 +4726,154 @@ fun VectorViewport(engine: GameEngine, isScanning: Boolean, scanRadiusProgress: 
             drawHUDLine(CyberGreen.copy(alpha = 0.4f), Offset(w - padding, h - padding), Offset(w - padding - len, h - padding), 1.5f, null)
             drawHUDLine(CyberGreen.copy(alpha = 0.4f), Offset(w - padding, h - padding), Offset(w - padding, h - padding - len), 1.5f, null)
 
-            // 4. Draw active scanning wave radar overlay
+            // 4. Draw active sweeping line radar overlay and pulsing concentric scan wave
             if (isScanning) {
+                val scanY = scanRadiusProgress * h
+                
+                // Trailing sweep glow
+                val trailHeight = (h * 0.25f).coerceAtLeast(60f)
+                val gradBrush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        CyberGreen.copy(alpha = 0.12f),
+                        CyberCyan.copy(alpha = 0.35f)
+                    ),
+                    startY = (scanY - trailHeight).coerceAtLeast(0f),
+                    endY = scanY
+                )
+                drawRect(
+                    brush = gradBrush,
+                    topLeft = Offset(0f, (scanY - trailHeight).coerceAtLeast(0f)),
+                    size = androidx.compose.ui.geometry.Size(w, trailHeight.coerceAtMost(scanY))
+                )
+
+                // Sweeping neon beam line with oscillating nanobot pulse wave
+                val beamPath = androidx.compose.ui.graphics.Path()
+                beamPath.moveTo(0f, scanY)
+                val segs = 60
+                val dx = w / segs
+                for (s in 0..segs) {
+                    val px = s * dx
+                    val wave = kotlin.math.sin(px * 0.10f + time * 35f) * 12f * (1f - kotlin.math.abs(px - w / 2f) / (w / 2f))
+                    beamPath.lineTo(px, scanY + wave)
+                }
+                drawPath(path = beamPath, color = CyberGreen, style = Stroke(width = 3.5f))
+                drawPath(path = beamPath, color = Color.White.copy(alpha = 0.8f), style = Stroke(width = 1.5f))
+
+                // Pulsing circular radar wave expander
+                val maxR = kotlin.math.sqrt(w * w + h * h) * 0.5f
                 drawHUDCircle(
-                    CyberGreen.copy(alpha = 0.4f * (1f - scanRadiusProgress)),
-                    (w * 0.8f) * scanRadiusProgress,
+                    CyberGreen.copy(alpha = 0.6f * (1f - scanRadiusProgress)),
+                    maxR * scanRadiusProgress,
                     Offset(w / 2f, h / 2f),
                     Stroke(
-                        width = 8f,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(15f, 15f), 0f)
+                        width = 6f,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(16f, 12f), (time * 50f) % 28f)
                     )
                 )
+
+                // Temporary Wireframe Overlay for Nearby Nanobot Clusters with Spatial Coordinate Indicators
+                val scanMaxRange = 30f
+                level.entities.forEach { entity ->
+                    if (!entity.active) return@forEach
+
+                    val dx = camera.x - entity.position.x
+                    val dy = camera.y - entity.position.y
+                    val dz = camera.z - entity.position.z
+                    val dist3d = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz)
+
+                    if (dist3d <= scanMaxRange) {
+                        val pProj = camera.project(entity.position, w, h)
+                        if (pProj != null && pProj.depth > 0) {
+                            val px = pProj.x
+                            val py = pProj.y
+
+                            if (px >= -80f && px <= w + 80f && py >= -80f && py <= h + 80f) {
+                                val clusterAlpha = (1f - scanRadiusProgress * 0.35f).coerceIn(0.45f, 1f)
+
+                                // 1. Scan Ray Vector from beam/center to nanobot cluster
+                                drawLine(
+                                    color = CyberGreen.copy(alpha = clusterAlpha * 0.45f),
+                                    start = Offset(w / 2f, scanY),
+                                    end = Offset(px, py),
+                                    strokeWidth = 1.2f,
+                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), (time * 40f) % 14f)
+                                )
+
+                                // 2. Tactical Wireframe Hexagonal Reticle around Nanobot Cluster
+                                val reticleRadius = (22f + 5f * kotlin.math.sin(time * 14f + entity.position.x)).coerceAtLeast(14f)
+                                val polySides = 6
+                                val polyPath = androidx.compose.ui.graphics.Path()
+                                val rotAngle = time * 3.2f + entity.position.z
+                                for (i in 0 until polySides) {
+                                    val ang = rotAngle + (i * 2.0 * Math.PI / polySides)
+                                    val rx = px + reticleRadius * kotlin.math.cos(ang).toFloat()
+                                    val ry = py + reticleRadius * kotlin.math.sin(ang).toFloat()
+                                    if (i == 0) polyPath.moveTo(rx, ry) else polyPath.lineTo(rx, ry)
+                                }
+                                polyPath.close()
+                                drawPath(
+                                    path = polyPath,
+                                    color = CyberMagenta.copy(alpha = clusterAlpha * 0.9f),
+                                    style = Stroke(width = 1.8f)
+                                )
+
+                                // Inner reticle crosshair
+                                drawLine(
+                                    color = CyberCyan.copy(alpha = clusterAlpha),
+                                    start = Offset(px - reticleRadius * 0.5f, py),
+                                    end = Offset(px + reticleRadius * 0.5f, py),
+                                    strokeWidth = 1.5f
+                                )
+                                drawLine(
+                                    color = CyberCyan.copy(alpha = clusterAlpha),
+                                    start = Offset(px, py - reticleRadius * 0.5f),
+                                    end = Offset(px, py + reticleRadius * 0.5f),
+                                    strokeWidth = 1.5f
+                                )
+
+                                // 3. Leader Line & Floating Spatial Coordinate Tag Box
+                                val boxX = px + reticleRadius + 14f
+                                val boxY = py - 22f
+
+                                drawLine(
+                                    color = CyberGreen.copy(alpha = clusterAlpha * 0.85f),
+                                    start = Offset(px + reticleRadius, py),
+                                    end = Offset(boxX, boxY + 12f),
+                                    strokeWidth = 1.5f
+                                )
+                                drawLine(
+                                    color = CyberGreen.copy(alpha = clusterAlpha * 0.85f),
+                                    start = Offset(boxX, boxY + 12f),
+                                    end = Offset(boxX + 175f, boxY + 12f),
+                                    strokeWidth = 1.5f
+                                )
+
+                                // Wireframe background tag box
+                                drawRect(
+                                    color = Color.Black.copy(alpha = 0.72f * clusterAlpha),
+                                    topLeft = Offset(boxX, boxY - 14f),
+                                    size = androidx.compose.ui.geometry.Size(180f, 42f)
+                                )
+                                drawRect(
+                                    color = CyberGreen.copy(alpha = 0.55f * clusterAlpha),
+                                    topLeft = Offset(boxX, boxY - 14f),
+                                    size = androidx.compose.ui.geometry.Size(180f, 42f),
+                                    style = Stroke(width = 1f)
+                                )
+
+                                // Spatial Coordinate Text Lines
+                                val clusterTag = entity.type.name
+                                val coordStr = "LOC: X:%+.1f Y:%+.1f Z:%+.1f".format(entity.position.x, entity.position.y, entity.position.z)
+                                val distStr = "DST: %.1fm | FREQ: %dMHz".format(dist3d, (140.0 + scanRadiusProgress * 28.5).toInt())
+
+                                drawContext.canvas.nativeCanvas.drawText("⚡ CLUSTER: $clusterTag", boxX + 6f, boxY - 2f, scanCoordPaint)
+                                drawContext.canvas.nativeCanvas.drawText(coordStr, boxX + 6f, boxY + 11f, scanCoordSubPaint)
+                                drawContext.canvas.nativeCanvas.drawText(distStr, boxX + 6f, boxY + 23f, scanCoordSubPaint)
+                            }
+                        }
+                    }
+                }
             }
 
             // 5. Draw native speed lines near screen edges when velocity is high
@@ -5192,64 +5471,134 @@ fun VectorViewport(engine: GameEngine, isScanning: Boolean, scanRadiusProgress: 
 }
 
 @Composable
-fun StealthControlPanel(engine: GameEngine, onScan: () -> Unit) {
-    Row(
+fun StealthControlPanel(
+    engine: GameEngine,
+    willpowerUiState: WillpowerUiState? = null,
+    onScan: () -> Unit
+) {
+    val willpowerPct = (willpowerUiState?.willpower ?: engine.willpower.toFloat()) / 100f
+    val isHidingInShadows = willpowerUiState?.isHidingInShadows ?: (!engine.isDetected && !engine.isInDroneDetectionZone())
+
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .border(1.dp, CyberGreen.copy(alpha = 0.3f))
             .background(Color.Black)
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+            .padding(4.dp)
     ) {
-        // Left Column: Proximity / Alert indicators
-        Column(modifier = Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    Icons.Default.RemoveRedEye,
-                    contentDescription = "Detection Indicator",
-                    tint = if (engine.isDetected) CyberRed else CyberGreen,
-                    modifier = Modifier.size(13.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Left Column: Proximity / Alert indicators
+            Column(modifier = Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        Icons.Default.RemoveRedEye,
+                        contentDescription = "Detection Indicator",
+                        tint = if (engine.isDetected) CyberRed else CyberGreen,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Spacer(modifier = Modifier.width(3.dp))
+                    Text(
+                        text = if (engine.isDetected) "ALERT: ${engine.detectedByDroneName}" else "STEALTH_SECURE",
+                        color = if (engine.isDetected) CyberRed else CyberGreen,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Spacer(modifier = Modifier.height(2.dp))
+                LinearProgressIndicator(
+                    progress = { engine.alertProgress / 100f },
+                    color = if (engine.alertProgress > 50f) CyberRed else CyberAmber,
+                    trackColor = Color.DarkGray,
+                    modifier = Modifier
+                        .fillMaxWidth(0.9f)
+                        .height(4.dp)
+                        .border(0.5.dp, CyberGreen.copy(alpha = 0.3f))
                 )
+            }
+
+            // Center Column: Willpower Stat Gauge & Shadow Stealth Status
+            Column(
+                modifier = Modifier
+                    .weight(1.1f)
+                    .padding(horizontal = 4.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "WILLPOWER",
+                        color = if (willpowerPct < 0.25f) CyberRed else CyberCyan,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "${(willpowerPct * 100).toInt()}%",
+                        color = if (willpowerPct < 0.25f) CyberRed else CyberCyan,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 9.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Spacer(modifier = Modifier.height(2.dp))
+                LinearProgressIndicator(
+                    progress = { willpowerPct.coerceIn(0f, 1f) },
+                    color = if (willpowerPct < 0.25f) CyberRed else CyberCyan,
+                    trackColor = Color.DarkGray,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .border(0.5.dp, CyberCyan.copy(alpha = 0.3f))
+                )
+                if (isHidingInShadows) {
+                    Text(
+                        text = "⚡ SHADOW COVER: REGENERATING",
+                        color = CyberGreen,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 8.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+
+            // Right Column: Scanner action button
+            Button(
+                onClick = onScan,
+                colors = ButtonDefaults.buttonColors(containerColor = CyberGreen),
+                shape = RoundedCornerShape(2.dp),
+                modifier = Modifier
+                    .height(28.dp)
+                    .testTag("scanner_sweep_button"),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+            ) {
+                Icon(Icons.Default.Wifi, contentDescription = "Scan", tint = Color.Black, modifier = Modifier.size(11.dp))
                 Spacer(modifier = Modifier.width(3.dp))
                 Text(
-                    text = if (engine.isDetected) "ALERT: ${engine.detectedByDroneName}" else "STEALTH_SECURE",
-                    color = if (engine.isDetected) CyberRed else CyberGreen,
+                    "SCAN",
+                    color = Color.Black,
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 10.sp,
+                    fontSize = 9.sp,
                     fontWeight = FontWeight.Bold
                 )
             }
-            Spacer(modifier = Modifier.height(2.dp))
-            LinearProgressIndicator(
-                progress = { engine.alertProgress / 100f },
-                color = if (engine.alertProgress > 50f) CyberRed else CyberAmber,
-                trackColor = Color.DarkGray,
-                modifier = Modifier
-                    .fillMaxWidth(0.9f)
-                    .height(4.dp)
-                    .border(0.5.dp, CyberGreen.copy(alpha = 0.3f))
-            )
         }
 
-        // Right Column: Scanner action button
-        Button(
-            onClick = onScan,
-            colors = ButtonDefaults.buttonColors(containerColor = CyberGreen),
-            shape = RoundedCornerShape(2.dp),
-            modifier = Modifier
-                .height(28.dp)
-                .testTag("scanner_sweep_button"),
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-        ) {
-            Icon(Icons.Default.Wifi, contentDescription = "Scan", tint = Color.Black, modifier = Modifier.size(11.dp))
-            Spacer(modifier = Modifier.width(3.dp))
+        // Status log text from WillpowerViewModel if present
+        if (willpowerUiState != null && willpowerUiState.statusMessage.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(2.dp))
             Text(
-                "SCAN",
-                color = Color.Black,
+                text = "> ${willpowerUiState.statusMessage}",
+                color = if (willpowerUiState.willpower < 20f) CyberRed else CyberGreen,
                 fontFamily = FontFamily.Monospace,
-                fontSize = 9.sp,
-                fontWeight = FontWeight.Bold
+                fontSize = 8.5.sp,
+                maxLines = 1
             )
         }
     }
@@ -5378,6 +5727,30 @@ fun TacticalTelemetryHUD(engine: GameEngine) {
                 fontFamily = FontFamily.Monospace,
                 fontSize = 8.sp,
                 fontWeight = if (engine.isStealthFieldActive) FontWeight.Bold else FontWeight.Normal
+            )
+        }
+
+        Spacer(modifier = Modifier.height(1.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            val svdagNodes = engine.spatialTelemetry.svdagNodeCount
+            val svdagCompress = engine.spatialTelemetry.svdagCompressionPct
+            val svdagLines = engine.spatialTelemetry.svdagExtractedLinesCount
+            val svdagExp = engine.spatialTelemetry.svdagLodExpansionsCount
+            Text(
+                text = "SVDAG OPENWORLD: $svdagNodes NODES (${"%.1f".format(svdagCompress)}% DAG COMPRESS)",
+                color = CyberCyan,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 8.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "LOD DRAW: $svdagLines L (EXP: $svdagExp)",
+                color = CyberCyan.copy(alpha = 0.85f),
+                fontFamily = FontFamily.Monospace,
+                fontSize = 8.sp
             )
         }
 

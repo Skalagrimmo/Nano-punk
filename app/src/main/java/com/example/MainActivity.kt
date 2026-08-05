@@ -25,6 +25,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AudioSynth.init(applicationContext)
+        AudioSynth.startNanobotAmbientStaticGenerator { gameEngine.getNanobotSignalInterference() }
         enableEdgeToEdge()
         setContent {
             MyApplicationTheme {

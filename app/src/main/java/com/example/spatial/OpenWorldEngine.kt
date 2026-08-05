@@ -24,18 +24,24 @@ data class SpatialTelemetry(
     val octreeNodeCount: Int = 0,
     val activeRaycastScans: Int = 0,
     val lastHitDistance: Float = 0f,
-    val frameBuildTimeMs: Float = 0f
+    val frameBuildTimeMs: Float = 0f,
+    val svdagNodeCount: Int = 0,
+    val svdagVirtualNodesCount: Int = 0,
+    val svdagCompressionPct: Float = 0f,
+    val svdagExtractedLinesCount: Int = 0,
+    val svdagLodExpansionsCount: Int = 0
 )
 
 /**
  * High-Performance Hybrid Renderer & Spatial Engine.
- * Combines 6 core computer graphics paradigms:
+ * Combines 7 core computer graphics paradigms:
  * 1. Portal Rendering: Cell-portal frustum window clipping across connected sector rooms/skybridges.
  * 2. Chunk-based Rendering: Infinite/huge open-world terrain streaming around the camera.
  * 3. Ray Casting: 3D DDA Voxel and Heightmap ray-scanning for volumetric depth profiling.
  * 4. Voxel Grid: 3D volumetric blocks with surface face culling for multi-height geometry.
  * 5. Octree Space Partitioning: Hierarchical 3D frustum culling across vertical elevations.
  * 6. BSP (Binary Space Partitioning): Front-to-back hyperplane order-independent rendering.
+ * 7. Sparse Voxel DAG (SVDAG): Dynamic LOD traversal and subtree canonicalization for giant open worlds.
  */
 class OpenWorldEngine {
 
@@ -56,13 +62,19 @@ class OpenWorldEngine {
     // 5. Ray Casting Engine
     val rayCaster = RayCaster()
 
+    // 6. Sparse Voxel DAG for Giant Open-World Size & LOD Structure
+    val sparseVoxelDAG = SparseVoxelDAG(
+        worldBounds = AABB3D(-512f, -64f, -512f, 512f, 448f, 512f),
+        maxDepth = 8
+    )
+
     val worldLines = mutableListOf<Line3D>()
     var telemetry = SpatialTelemetry()
 
     private var isWorldInitialized = false
 
     /**
-     * Builds and initializes the hybrid open-world scene, sector portals, and voxel structures.
+     * Builds and initializes the hybrid open-world scene, sector portals, voxel structures, and Sparse Voxel DAG.
      */
     fun buildOpenWorld(seed: Long = 1337L) {
         worldLines.clear()
@@ -79,6 +91,9 @@ class OpenWorldEngine {
         voxelGrid.populateOpenWorldVoxelStructure(0f, 0f)
         voxelGrid.populateOpenWorldVoxelStructure(80f, 80f)
         voxelGrid.populateOpenWorldVoxelStructure(-80f, -80f)
+
+        // C. Construct Giant Open-World Megastructure Sparse Voxel DAG
+        sparseVoxelDAG.buildGiantOpenWorldStructures()
 
         isWorldInitialized = true
     }
@@ -160,13 +175,21 @@ class OpenWorldEngine {
         // Step 3: Portal Engine cell-portal sector window clipping
         val portalLines = portalEngine.queryVisiblePortalLines(camera, viewportWidth, viewportHeight)
 
+        // Step 4: Sparse Voxel DAG Distance-Based LOD Traversal for Giant Structures
+        val svdagLines = sparseVoxelDAG.extractLODWireframeLines(
+            cameraPos = cameraPos,
+            maxViewDist = maxViewDistance * 2.5f,
+            lodScreenErrorThreshold = 0.08f
+        )
+
         // Combine world candidate lines
-        val rawCandidateLines = ArrayList<Line3D>(streamedChunkLines.size + voxelLines.size + portalLines.size)
+        val rawCandidateLines = ArrayList<Line3D>(streamedChunkLines.size + voxelLines.size + portalLines.size + svdagLines.size)
         rawCandidateLines.addAll(streamedChunkLines)
         rawCandidateLines.addAll(voxelLines)
         rawCandidateLines.addAll(portalLines)
+        rawCandidateLines.addAll(svdagLines)
 
-        // Step 4: Populate Octree and Quadtree spatial indexes
+        // Step 5: Populate Octree and Quadtree spatial indexes
         octree.clear()
         quadtree.clear()
         for (line in rawCandidateLines) {
@@ -174,7 +197,7 @@ class OpenWorldEngine {
             quadtree.insert(line)
         }
 
-        // Step 5: Octree 3D Volumetric Frustum Culling
+        // Step 6: Octree 3D Volumetric Frustum Culling
         val octreeVisibleSet = HashSet<Line3D>(1024)
         octree.queryFrustum(
             camera = camera,
@@ -191,7 +214,7 @@ class OpenWorldEngine {
 
         val candidateList = ArrayList<Line3D>(octreeVisibleSet)
 
-        // Step 6: BSP Tree Front-To-Back Order Independent Depth Traversal
+        // Step 7: BSP Tree Front-To-Back Order Independent Depth Traversal
         val sortedVisibleLines = mutableListOf<Line3D>()
         if (candidateList.isNotEmpty()) {
             bspTree.build(candidateList, maxDepth = 8)
@@ -202,11 +225,12 @@ class OpenWorldEngine {
 
         val finalRenderList = if (sortedVisibleLines.isNotEmpty()) sortedVisibleLines else candidateList
 
-        // Step 7: 3D DDA Voxel Raycasting & Depth Probing
+        // Step 8: 3D DDA Voxel Raycasting & Depth Probing
         val centerRay = Ray3D.fromCamera(camera)
         val ddaHit = rayCaster.castDDAVoxelRay(centerRay, voxelGrid, maxDistance = maxViewDistance)
+        val svdagHit = sparseVoxelDAG.raycast(centerRay, maxDist = maxViewDistance * 2.5f)
         val lineHit = rayCaster.castRay(centerRay, finalRenderList, maxDist = maxViewDistance)
-        val hitDistance = ddaHit?.distance ?: lineHit?.distance ?: maxViewDistance
+        val hitDistance = ddaHit?.distance ?: svdagHit ?: lineHit?.distance ?: maxViewDistance
 
         val totalCount = rawCandidateLines.size
         val renderedCount = finalRenderList.size
@@ -229,7 +253,12 @@ class OpenWorldEngine {
             octreeNodeCount = octree.getNodeCount(),
             activeRaycastScans = 64,
             lastHitDistance = hitDistance,
-            frameBuildTimeMs = elapsedMs
+            frameBuildTimeMs = elapsedMs,
+            svdagNodeCount = sparseVoxelDAG.uniqueDAGNodesCount,
+            svdagVirtualNodesCount = sparseVoxelDAG.totalVirtualOctreeNodes,
+            svdagCompressionPct = sparseVoxelDAG.compressionRatioPct,
+            svdagExtractedLinesCount = sparseVoxelDAG.lastExtractedLinesCount,
+            svdagLodExpansionsCount = sparseVoxelDAG.lastLODNodeExpansions
         )
 
         return finalRenderList

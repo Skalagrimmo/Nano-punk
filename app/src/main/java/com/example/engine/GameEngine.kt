@@ -83,7 +83,7 @@ class GameEngine {
     var lastMovedTime by mutableStateOf(SystemClock.uptimeMillis())
     var stationaryRecoveryPosX by mutableStateOf(0f)
     var stationaryRecoveryPosZ by mutableStateOf(0f)
-    private var willpowerAccumulator = 100f
+    var willpowerAccumulator = 100f
     
     // Haptic/Tactile Menu Animation State
     var menuHapticTriggerTime by mutableStateOf(0L)
@@ -952,6 +952,64 @@ class GameEngine {
             isStealthFieldActive = false
             effectiveDetectionRadius = 12.0f
         }
+    }
+
+    /**
+     * Calculates current nanobot signal interference percentage (0% to 100%).
+     * Driven by drone proximity, alert levels, willpower drain, and EMP surges.
+     */
+    fun getNanobotSignalInterference(): Float {
+        var baseInterference = 5f // Ambient background static
+
+        // 1. Drone Proximity
+        val pX = camera.x
+        val pZ = camera.z
+        var nearestDroneDist = 99f
+        level.entities.forEach { entity ->
+            if (entity.active && entity.type == EntityType.DRONE) {
+                val dx = pX - entity.position.x
+                val dz = pZ - entity.position.z
+                val dist = kotlin.math.sqrt(dx * dx + dz * dz)
+                if (dist < nearestDroneDist) {
+                    nearestDroneDist = dist
+                }
+            }
+        }
+
+        if (nearestDroneDist < 18f) {
+            val proximityFactor = ((18f - nearestDroneDist) / 18f).coerceIn(0f, 1f)
+            baseInterference += proximityFactor * 45f
+        }
+
+        // 2. Alert & Detection State
+        if (isDetected) {
+            baseInterference += 35f
+        }
+        baseInterference += (alertProgress / 100f) * 20f
+
+        // 3. Willpower Cognitive Noise
+        val willpowerDrain = (100f - willpower) / 100f
+        baseInterference += willpowerDrain * 18f
+
+        // 4. Willpower EMP Surge Spike
+        if (isSurgeActive) {
+            baseInterference += 60f
+        }
+
+        // 5. Stealth Field Dampening Effect
+        if (isStealthFieldActive) {
+            baseInterference -= stealthCoverFactor * 15f
+        }
+
+        return baseInterference.coerceIn(0f, 100f)
+    }
+
+    /**
+     * Converts interference percentage to signal strength in dBm (-115 dBm clear to -35 dBm jammed).
+     */
+    fun getNanobotSignalDbm(): Float {
+        val interference = getNanobotSignalInterference()
+        return -115f + (interference / 100f) * 80f
     }
 
     fun isInDroneDetectionZone(): Boolean {
