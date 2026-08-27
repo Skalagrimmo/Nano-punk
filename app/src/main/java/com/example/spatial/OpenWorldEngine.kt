@@ -29,7 +29,11 @@ data class SpatialTelemetry(
     val svdagVirtualNodesCount: Int = 0,
     val svdagCompressionPct: Float = 0f,
     val svdagExtractedLinesCount: Int = 0,
-    val svdagLodExpansionsCount: Int = 0
+    val svdagLodExpansionsCount: Int = 0,
+    val vboAllocatedBytes: Int = 0,
+    val vboBufferedVertices: Int = 0,
+    val isVboActive: Boolean = true,
+    val quantumStabilityPct: Float = 99.9f
 )
 
 /**
@@ -238,6 +242,9 @@ class OpenWorldEngine {
         val efficiency = if (totalCount > 0) (culledCount.toFloat() / totalCount) * 100f else 0f
         val elapsedMs = (System.nanoTime() - startTime) / 1000000f
 
+        val vboBytes = renderedCount * 2 * 40 // 2 vertices * 10 floats * 4 bytes
+        val vboVerts = renderedCount * 2
+
         telemetry = SpatialTelemetry(
             totalWorldLines = totalCount,
             culledLinesCount = culledCount,
@@ -258,7 +265,11 @@ class OpenWorldEngine {
             svdagVirtualNodesCount = sparseVoxelDAG.totalVirtualOctreeNodes,
             svdagCompressionPct = sparseVoxelDAG.compressionRatioPct,
             svdagExtractedLinesCount = sparseVoxelDAG.lastExtractedLinesCount,
-            svdagLodExpansionsCount = sparseVoxelDAG.lastLODNodeExpansions
+            svdagLodExpansionsCount = sparseVoxelDAG.lastLODNodeExpansions,
+            vboAllocatedBytes = vboBytes,
+            vboBufferedVertices = vboVerts,
+            isVboActive = true,
+            quantumStabilityPct = if (camera.isQuantumStabilized) 99.9f else 85.0f
         )
 
         return finalRenderList

@@ -21,6 +21,15 @@ data class GameObjective(
 class GameEngine {
     // Player Camera State
     var camera by mutableStateOf(Camera(x = 0f, y = 1.2f, z = -12f, yaw = 0f, pitch = 0f))
+    var gameTime by mutableFloatStateOf(0f)
+    val terminalLogs = mutableStateListOf<String>()
+
+    fun addLog(msg: String) {
+        if (terminalLogs.size > 20) {
+            terminalLogs.removeAt(0)
+        }
+        terminalLogs.add(msg)
+    }
 
     // Stuck & Chunk Loading State properties
     var lastIntendedMoveTime by mutableStateOf(0L)
@@ -45,6 +54,49 @@ class GameEngine {
     var currentMemory by mutableStateOf(0L) // in MB
     var activeEntityCount by mutableStateOf(0)
     
+    // Carrier Cyber Upgrade Matrix State
+    var naniteCoresEarned by mutableIntStateOf(1) // Start with 1 core for immediate tactical customization
+    var upgradeOverclockLevel by mutableIntStateOf(0)
+    var upgradeCloakLevel by mutableIntStateOf(0)
+    var upgradeEmpLevel by mutableIntStateOf(0)
+    var upgradeFirewallLevel by mutableIntStateOf(0)
+    var isUpgradeMatrixOpen by mutableStateOf(false)
+
+    fun purchaseUpgrade(type: String): Boolean {
+        val cost = 1
+        if (naniteCoresEarned < cost) {
+            AudioSynth.playSound(SoundType.ALERT)
+            return false
+        }
+        val maxLevel = 3
+        var success = false
+        when (type) {
+            "overclock" -> if (upgradeOverclockLevel < maxLevel) { upgradeOverclockLevel++; success = true }
+            "cloak" -> if (upgradeCloakLevel < maxLevel) { upgradeCloakLevel++; success = true }
+            "emp" -> if (upgradeEmpLevel < maxLevel) { upgradeEmpLevel++; success = true }
+            "firewall" -> if (upgradeFirewallLevel < maxLevel) { upgradeFirewallLevel++; success = true }
+        }
+        if (success) {
+            naniteCoresEarned -= cost
+            triggerMenuHaptic(1.2f)
+            AudioSynth.playSound(SoundType.REBOOT)
+            addLog("UPGRADE INSTALLED: ${type.uppercase()} MK.${getUpgradeLevel(type)}")
+        } else {
+            AudioSynth.playSound(SoundType.ALERT)
+        }
+        return success
+    }
+
+    fun getUpgradeLevel(type: String): Int {
+        return when (type) {
+            "overclock" -> upgradeOverclockLevel
+            "cloak" -> upgradeCloakLevel
+            "emp" -> upgradeEmpLevel
+            "firewall" -> upgradeFirewallLevel
+            else -> 0
+        }
+    }
+    
     // Core RPG Status
     var willpower by mutableStateOf(100)
     var isDetected by mutableStateOf(false)
@@ -64,12 +116,26 @@ class GameEngine {
     var isDashing by mutableStateOf(false)
     var movementVelocity by mutableStateOf(0f)
     
+    // Decoy Hologram Node Projection State
+    var isDecoyActive by mutableStateOf(false)
+    var decoyPosition by mutableStateOf(Vector3D(0f, 0f, 0f))
+    var decoyTimeRemaining by mutableFloatStateOf(0f)
+    val decoyMaxDuration = 8.0f
+
     // Willpower Surge Ability State
     var isSurgeActive by mutableStateOf(false)
     var surgeRadius by mutableStateOf(0f)
     var surgeMaxRadius by mutableStateOf(25f)
     var surgeOrigin by mutableStateOf(Vector3D(0f, 0f, 0f))
     var surgeStunCount by mutableStateOf(0)
+    
+    // Neural Tactical Echo Ping (Sonar Recon) State
+    var isNeuralPingActive by mutableStateOf(false)
+    var neuralPingRadius by mutableStateOf(0f)
+    var neuralPingMaxRadius by mutableStateOf(32f)
+    var neuralPingOrigin by mutableStateOf(Vector3D(0f, 0f, 0f))
+    var neuralPingDiscoveredCount by mutableStateOf(0)
+    var neuralPingTimeRemaining by mutableFloatStateOf(0f)
     
     // Stealth Field Visibility Manager State
     var isStealthFieldActive by mutableStateOf(false)
@@ -120,6 +186,13 @@ class GameEngine {
             val height = level.floorHeights[floorIndex]
             DijkstraPathfinder(level, height)
         }
+    }
+
+    fun invalidatePathfinders() {
+        pathfinders.clear()
+        dronePaths.clear()
+        dronePathIndices.clear()
+        droneWpIndices.clear()
     }
 
     fun getFloorIndexFromY(y: Float): Int {
@@ -323,6 +396,10 @@ class GameEngine {
         isSurgeActive = false
         surgeRadius = 0f
         surgeStunCount = 0
+        isNeuralPingActive = false
+        neuralPingRadius = 0f
+        neuralPingDiscoveredCount = 0
+        neuralPingTimeRemaining = 0f
         isStealthFieldActive = false
         stealthCoverFactor = 0f
         effectiveDetectionRadius = 12.0f
@@ -351,7 +428,8 @@ class GameEngine {
             lastIntendedMoveTime = SystemClock.uptimeMillis()
         }
 
-        val speed = if (isDashing) 0.38f else 0.15f
+        val speedMultiplier = 1.0f + (upgradeOverclockLevel * 0.15f)
+        val speed = (if (isDashing) 0.38f else 0.15f) * speedMultiplier
         val cosYaw = cos(camera.yaw)
         val sinYaw = sin(camera.yaw)
 
@@ -538,6 +616,26 @@ class GameEngine {
             }
         }
 
+        // Expand Neural Tactical Echo Ping wave
+        if (isNeuralPingActive) {
+            neuralPingRadius += 50f * 0.016f
+            if (neuralPingRadius >= neuralPingMaxRadius) {
+                isNeuralPingActive = false
+            }
+        }
+        if (neuralPingTimeRemaining > 0f) {
+            neuralPingTimeRemaining = (neuralPingTimeRemaining - 0.016f).coerceAtLeast(0f)
+        }
+
+        // Update Nanite Decoy Hologram timer
+        if (isDecoyActive) {
+            decoyTimeRemaining = (decoyTimeRemaining - 0.016f).coerceAtLeast(0f)
+            if (decoyTimeRemaining <= 0f) {
+                isDecoyActive = false
+                addLog("DECOY HOLOGRAM SIGNAL COLLAPSED")
+            }
+        }
+
         var closestDroneDistance = 100f
         var detectionDrone: GameEntity? = null
 
@@ -560,8 +658,19 @@ class GameEngine {
                         val playerPos = Vector3D(camera.x, camera.y, camera.z)
                         val sameFloor = (droneFloorIndex == currentFloorIndex)
                         
+                        // Check if drone can see active decoy hologram
+                        var canSeeDecoy = false
+                        if (sameFloor && isDecoyActive) {
+                            val dxDecoy = entity.position.x - decoyPosition.x
+                            val dzDecoy = entity.position.z - decoyPosition.z
+                            val dDecoy = kotlin.math.sqrt(dxDecoy * dxDecoy + dzDecoy * dzDecoy)
+                            if (dDecoy < 22f && hasLineOfSight(entity.position, decoyPosition, droneFloorIndex)) {
+                                canSeeDecoy = true
+                            }
+                        }
+
                         var canSeePlayer = false
-                        if (sameFloor && !isInvincible && !isDashing) {
+                        if (sameFloor && !isInvincible && !isDashing && !canSeeDecoy) {
                             val d = getDistanceToPlayer(entity.position)
                             val los = hasLineOfSight(entity.position, playerPos, droneFloorIndex)
                             if (los && d < effectiveDetectionRadius) { // Reduced detection radius when near wireframe obstacles
@@ -569,8 +678,23 @@ class GameEngine {
                             }
                         }
                         
-                        // Pathfinding and Target Management based on alert/detection state
-                        if (canSeePlayer) {
+                        // Pathfinding and Target Management based on alert/detection/decoy state
+                        if (canSeeDecoy) {
+                            entity.isAlert = true
+                            val path = dronePaths[entity.id]
+                            val pathIndex = dronePathIndices[entity.id] ?: 0
+                            val pathTarget = path?.lastOrNull()
+                            
+                            val needsRecalc = path == null || path.isEmpty() || pathIndex >= path.size || 
+                                              pathTarget == null || (kotlin.math.sqrt((pathTarget.x - decoyPosition.x)*(pathTarget.x - decoyPosition.x) + (pathTarget.z - decoyPosition.z)*(pathTarget.z - decoyPosition.z)) > 1.5f)
+                            
+                            if (needsRecalc) {
+                                val pathfinder = getPathfinder(droneFloorIndex)
+                                val newPath = pathfinder.findPath(entity.position, decoyPosition)
+                                dronePaths[entity.id] = newPath
+                                dronePathIndices[entity.id] = 0
+                            }
+                        } else if (canSeePlayer) {
                             entity.isAlert = true
                             val path = dronePaths[entity.id]
                             val pathIndex = dronePathIndices[entity.id] ?: 0
@@ -672,7 +796,10 @@ class GameEngine {
                         if (d < entity.range) {
                             entity.active = false
                             willpower = (willpower + 40).coerceAtMost(100)
+                            willpowerAccumulator = willpower.toFloat()
+                            naniteCoresEarned += 1
                             AudioSynth.playSound(SoundType.REBOOT)
+                            addLog("ABSORBED WILLPOWER AMPLIFIER (+40 WP, +1 NANITE CORE)")
                         }
                     }
                 }
@@ -714,9 +841,10 @@ class GameEngine {
             stealthDetectionMeter = (stealthDetectionMeter - 1.2f).coerceAtLeast(0f)
         }
 
-        // Impede willpower based on stealth detection meter level
+        // Impede willpower based on stealth detection meter level (reduced by Cognitive Firewall upgrade)
         if (stealthDetectionMeter > 0f && !isInvincible) {
-            val drainAmount = (stealthDetectionMeter / 100f) * 0.32f // gradual drain based on detection level
+            val firewallReduction = 1.0f - (upgradeFirewallLevel * 0.22f)
+            val drainAmount = (stealthDetectionMeter / 100f) * 0.32f * firewallReduction
             willpowerAccumulator = (willpowerAccumulator - drainAmount).coerceAtLeast(0f)
             willpower = willpowerAccumulator.toInt()
         }
@@ -796,15 +924,16 @@ class GameEngine {
 
     fun triggerDash() {
         if (isGameOver || isPaused || activeTerminal != null || isDashing) return
-        if (willpower >= 20) {
-            willpowerAccumulator = (willpowerAccumulator - 20f).coerceAtLeast(0f)
+        val dashCost = (20 - upgradeCloakLevel * 2).coerceAtLeast(10)
+        if (willpower >= dashCost) {
+            willpowerAccumulator = (willpowerAccumulator - dashCost.toFloat()).coerceAtLeast(0f)
             willpower = willpowerAccumulator.toInt()
             isDashing = true
             
             // Thrust forward in direction of camera yaw
             val cosYaw = cos(camera.yaw)
             val sinYaw = sin(camera.yaw)
-            val leapDist = 2.5f
+            val leapDist = 2.5f * (1.0f + upgradeOverclockLevel * 0.15f)
             val dx = sinYaw * leapDist
             val dz = cosYaw * leapDist
             val targetX = camera.x + dx
@@ -832,7 +961,8 @@ class GameEngine {
             AudioSynth.playSound(SoundType.SCANNER)
             
             CoroutineScope(Dispatchers.Main).launch {
-                delay(1200) // cloaked duration in ms
+                val cloakDurationMs = (1200L + upgradeCloakLevel * 500L)
+                delay(cloakDurationMs) // cloaked duration in ms
                 isDashing = false
             }
         } else {
@@ -858,9 +988,10 @@ class GameEngine {
 
         val playerPos = Vector3D(camera.x, camera.y, camera.z)
         
-        // Scale radial pulse max radius and stun duration based on depleted willpower
-        val maxRadius = 12f + (consumedWillpower / 100f) * 28f // 12m to 40m pulse range
-        val stunDurationSeconds = 4.0f + (consumedWillpower / 100f) * 8.0f // 4s to 12s stun duration
+        // Scale radial pulse max radius and stun duration based on depleted willpower + EMP upgrades
+        val empRadiusMultiplier = 1.0f + (upgradeEmpLevel * 0.25f)
+        val maxRadius = (12f + (consumedWillpower / 100f) * 28f) * empRadiusMultiplier
+        val stunDurationSeconds = (4.0f + (consumedWillpower / 100f) * 8.0f) * (1.0f + upgradeEmpLevel * 0.3f)
 
         surgeOrigin = playerPos
         surgeMaxRadius = maxRadius
@@ -890,6 +1021,79 @@ class GameEngine {
 
         objectiveNotification = "WILLPOWER SURGE UNLEASHED!"
         objectiveNotificationSubtitle = "Depleted $consumedWillpower% WP | EMP Pulse Stunned $stunnedCount Nanobots (${String.format("%.1f", stunDurationSeconds)}s)"
+        showObjectiveNotification = true
+    }
+
+    fun triggerDecoyHologram() {
+        if (isGameOver || isPaused || activeTerminal != null || isDecoyActive) return
+        val cost = (15 - upgradeCloakLevel * 2).coerceAtLeast(5)
+        if (willpower < cost) {
+            triggerMenuHaptic(0.3f)
+            AudioSynth.playSound(SoundType.ALERT)
+            objectiveNotification = "DECOY FAILED: LOW WILLPOWER"
+            objectiveNotificationSubtitle = "Requires at least $cost% Willpower Coupling"
+            showObjectiveNotification = true
+            return
+        }
+
+        willpowerAccumulator = (willpowerAccumulator - cost).coerceAtLeast(0f)
+        willpower = willpowerAccumulator.toInt()
+
+        val cosYaw = cos(camera.yaw)
+        val sinYaw = sin(camera.yaw)
+        val decoyDist = 3.0f
+        val dx = sinYaw * decoyDist
+        val dz = cosYaw * decoyDist
+        val spawnX = (camera.x + dx).coerceIn(-18.5f, 18.5f)
+        val spawnZ = (camera.z + dz).coerceIn(-18.5f, 18.5f)
+        val currentFloorY = level.floorHeights[currentFloorIndex]
+
+        decoyPosition = Vector3D(spawnX, currentFloorY + 1.2f, spawnZ)
+        decoyTimeRemaining = decoyMaxDuration + (upgradeCloakLevel * 2.0f)
+        isDecoyActive = true
+
+        triggerMenuHaptic(1.0f)
+        AudioSynth.playSound(SoundType.REBOOT)
+        addLog("DECOY HOLOGRAM DEPLOYED [3M AHEAD]")
+        objectiveNotification = "NANITE DECOY HOLOGRAM PROJECTED"
+        objectiveNotificationSubtitle = "Hostile patrols lured to synthetic decoy coordinate"
+        showObjectiveNotification = true
+    }
+
+    fun triggerNeuralEchoPing() {
+        if (isGameOver || isPaused || activeTerminal != null) return
+        if (willpower < 10) {
+            triggerMenuHaptic(0.3f)
+            AudioSynth.playSound(SoundType.ALERT)
+            objectiveNotification = "PING FAILED: LOW WILLPOWER"
+            objectiveNotificationSubtitle = "Requires at least 10% Willpower Coupling"
+            showObjectiveNotification = true
+            return
+        }
+
+        willpowerAccumulator = (willpowerAccumulator - 10f).coerceAtLeast(0f)
+        willpower = willpowerAccumulator.toInt()
+
+        val playerPos = Vector3D(camera.x, camera.y, camera.z)
+        neuralPingOrigin = playerPos
+        neuralPingMaxRadius = 32f
+        neuralPingRadius = 0.5f
+        isNeuralPingActive = true
+        neuralPingTimeRemaining = 6.0f
+
+        val currentFloorY = level.floorHeights[currentFloorIndex]
+        val detected = level.entities.filter {
+            it.active &&
+            kotlin.math.abs(it.position.y - currentFloorY) < 2.5f &&
+            getDistanceToPlayer(it.position) <= neuralPingMaxRadius
+        }.size
+
+        neuralPingDiscoveredCount = detected
+        triggerMenuHaptic(0.75f)
+        AudioSynth.playSound(SoundType.SCANNER)
+
+        objectiveNotification = "NEURAL ECHO PING EMITTED"
+        objectiveNotificationSubtitle = "$detected SIGNATURES HIGHLIGHTED (32M RECON SCAN)"
         showObjectiveNotification = true
     }
 
@@ -1029,7 +1233,7 @@ class GameEngine {
         alertProgress = (alertProgress - 0.5f).coerceAtLeast(0f)
     }
 
-    private fun getDistanceToPlayer(pos: Vector3D): Float {
+    fun getDistanceToPlayer(pos: Vector3D): Float {
         val dx = camera.x - pos.x
         val dz = camera.z - pos.z
         return sqrt(dx * dx + dz * dz)

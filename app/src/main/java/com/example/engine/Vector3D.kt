@@ -22,7 +22,8 @@ class Camera(
     var y: Float = 1.7f, // Eye level
     var z: Float = 0f,
     var yaw: Float = 0f, // horizontal rotation in radians
-    var pitch: Float = 0f // vertical rotation in radians
+    var pitch: Float = 0f, // vertical rotation in radians
+    var isQuantumStabilized: Boolean = true
 ) {
     private var cachedYaw = Float.NaN
     private var cachedPitch = Float.NaN
@@ -42,6 +43,31 @@ class Camera(
         }
     }
 
+    /**
+     * Computes the standard OpenGL Model-View-Projection (MVP) matrix for Coordinate Space transformations.
+     */
+    fun getMVPMatrix(aspectRatio: Float, fovYRad: Float = 1.047f): Matrix4x4 {
+        updateCache()
+
+        // 1. View Matrix (Camera Eye Space)
+        val eye = Vector3D(x, y, z)
+        val lookDir = Vector3D(
+            sinY * cosP,
+            sinP,
+            cosY * cosP
+        ).normalized()
+        val center = eye + lookDir
+        val up = Vector3D(0f, 1f, 0f)
+
+        val viewMatrix = Matrix4x4.lookAt(eye, center, up)
+
+        // 2. Projection Matrix (Clip Space)
+        val projMatrix = Matrix4x4.perspective(fovYRad, aspectRatio, 0.1f, 500f)
+
+        // MVP = Projection * View
+        return projMatrix * viewMatrix
+    }
+
     // Project world space vertex to camera space, then screen space
     fun project(
         vertex: Vector3D,
@@ -51,13 +77,14 @@ class Camera(
     ): Point2D? {
         updateCache()
 
-        // Real-time quantum fluctuation perturbing coordinates using trigonometry & wave harmonics
+        // Ultra-dampened quantum fluctuation for rock-solid, stable world building
+        val dampening = if (isQuantumStabilized) 0.0005f else 0.008f
         val t = System.currentTimeMillis() / 1000.0
         val qPhase = t * 4.2
-        // Superposition of wave functions representing probability amplitude
-        val ampX = 0.07f * (sin(qPhase + vertex.x * 0.4) * cos(qPhase * 1.3 + vertex.z * 0.6)).toFloat()
-        val ampY = 0.05f * (cos(qPhase * 0.8 + vertex.y * 0.5) * sin(qPhase * 1.7 + vertex.x * 0.4)).toFloat()
-        val ampZ = 0.07f * (sin(qPhase * 1.1 + vertex.z * 0.5) * cos(qPhase * 0.9 + vertex.y * 0.7)).toFloat()
+
+        val ampX = dampening * (sin(qPhase + vertex.x * 0.4) * cos(qPhase * 1.3 + vertex.z * 0.6)).toFloat()
+        val ampY = dampening * (cos(qPhase * 0.8 + vertex.y * 0.5) * sin(qPhase * 1.7 + vertex.x * 0.4)).toFloat()
+        val ampZ = dampening * (sin(qPhase * 1.1 + vertex.z * 0.5) * cos(qPhase * 0.9 + vertex.y * 0.7)).toFloat()
 
         val qX = vertex.x + ampX
         val qY = vertex.y + ampY
