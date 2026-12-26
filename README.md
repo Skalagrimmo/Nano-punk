@@ -4,7 +4,7 @@ First-person vector-wireframe stealth RPG for Android. Three floors, six sequent
 
 ## Build
 
-- JDK 17 (or compatible JDK), Android SDK Platform 36.1 and build tools 36.0.0.
+- JDK 21 (required for the existing Robolectric API 36 tests; JDK 17 is sufficient for APK build alone), Android SDK Platform 36.1 and build tools 36.0.0.
 - The checked-in official Gradle 9.3.1 wrapper is used with existing AGP 9.1.1.
 - Android minSdk 24. Release signing is separate; debug uses AGP's local debug keystore.
 
@@ -17,7 +17,7 @@ Windows: `gradlew.bat :app:testDebugUnitTest :app:assembleDebug`.
 APK: `app/build/outputs/apk/debug/app-debug.apk`.
 GitHub Actions produces an APK artifact and unit test reports for pushes to `main` or `audit/**`.
 
-Each fresh CI runner creates its own development signing key; if reinstalling an APK over a previous differently signed build fails, uninstall the older test APK first (this erases its local data).
+CI restores a cached development signing key and saves it immediately after a successful build. APKs from the first cold-cache builds (or after cache expiry) may use a different signing key. If reinstalling a differently signed build fails, uninstall the older test APK first (this erases its local data).
 
 ## Recovery changes
 

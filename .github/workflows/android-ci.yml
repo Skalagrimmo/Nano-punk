@@ -18,7 +18,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
       - uses: gradle/actions/setup-gradle@v4
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
@@ -27,12 +27,19 @@ jobs:
       - name: Install Android SDK
         run: sdkmanager "platforms;android-36.1" "platforms;android-36" "build-tools;36.0.0"
       - name: Restore stable debug signing key
-        uses: actions/cache@v4
+        id: debug-key
+        uses: actions/cache/restore@v4
         with:
           path: ~/.android/debug.keystore
           key: nanopunk-debug-keystore-v1
       - name: Assemble debug APK
         run: ./gradlew --no-daemon --no-configuration-cache --stacktrace :app:assembleDebug
+      - name: Save debug signing key
+        if: steps.debug-key.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: nanopunk-debug-keystore-v1
       - name: Verify APK archive and signature
         run: |
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose app/build/outputs/apk/debug/app-debug.apk
