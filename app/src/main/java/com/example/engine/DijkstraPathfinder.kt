@@ -8,18 +8,12 @@ class DijkstraPathfinder(private val level: ProceduralLevel, private val floorY:
     private val isWalkable = Array(size) { BooleanArray(size) }
 
     init {
-        // Build walkable representation
-        val map = level.generate_unicode_map(floorY, null)
+        // Never derive navigation from display glyphs (emoji may span UTF-16 code units).
         for (x in 0 until size) {
-            val row = map[x]
             for (z in 0 until size) {
-                if (z < row.length) {
-                    val char = row[z]
-                    // If it is a wall or forcefield, it is not walkable. All other tiles are walkable.
-                    isWalkable[x][z] = (char != '▓' && char != '⚡')
-                } else {
-                    isWalkable[x][z] = false
-                }
+                val wx = x - 20f
+                val wz = z - 20f
+                isWalkable[x][z] = !LevelLayout.isBlocked(wx, wz)
             }
         }
     }
@@ -81,7 +75,11 @@ class DijkstraPathfinder(private val level: ProceduralLevel, private val floorY:
             for (dir in dirs) {
                 val nx = curr.x + dir.first
                 val nz = curr.z + dir.second
-                if (nx in 0 until size && nz in 0 until size && isWalkable[nx][nz]) {
+                if (isTileWalkable(nx, nz)) {
+                    // No diagonal corner-cutting through solid walls.
+                    if (dir.first != 0 && dir.second != 0 &&
+                        (!isTileWalkable(curr.x + dir.first, curr.z) ||
+                            !isTileWalkable(curr.x, curr.z + dir.second))) continue
                     // Orthogonal = 1.0, Diagonal = 1.414
                     val stepCost = if (dir.first != 0 && dir.second != 0) 1.4142f else 1.0f
                     val nextDist = curr.dist + stepCost

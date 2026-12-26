@@ -8,6 +8,8 @@ import android.os.Build
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentLinkedQueue
@@ -21,7 +23,7 @@ object AudioSynth {
     private var appContext: Context? = null
     private var staticLoopJob: Job? = null
     private var streamingJob: Job? = null
-    private var audioTrack: AudioTrack? = null
+    @Volatile private var audioTrack: AudioTrack? = null
 
     // Queue for lightweight audio chunks
     private val audioQueue = ConcurrentLinkedQueue<ShortArray>()
@@ -72,13 +74,16 @@ object AudioSynth {
             // Start audio dispatcher coroutine
             streamingJob?.cancel()
             streamingJob = scope.launch {
-                val silence = ShortArray(256)
-                while (true) {
+                val track = audioTrack
+                while (isActive && track != null && track === audioTrack) {
                     val chunk = audioQueue.poll()
-                    val track = audioTrack
                     if (track != null && track.playState == AudioTrack.PLAYSTATE_PLAYING) {
                         if (chunk != null) {
-                            track.write(chunk, 0, chunk.size, AudioTrack.WRITE_BLOCKING)
+                            try {
+                                track.write(chunk, 0, chunk.size, AudioTrack.WRITE_BLOCKING)
+                            } catch (_: IllegalStateException) {
+                                break // Activity stopped while a write was pending.
+                            }
                         } else {
                             delay(10)
                         }
@@ -93,6 +98,7 @@ object AudioSynth {
     }
 
     fun playSound(type: SoundType, interferenceLevel: Float = 0f) {
+        if (audioTrack == null) return
         scope.launch {
             try {
                 when (type) {
@@ -110,9 +116,9 @@ object AudioSynth {
     }
 
     fun startNanobotAmbientStaticGenerator(interferenceProvider: () -> Float) {
-        if (staticLoopJob?.isActive == true) return
+        if (audioTrack == null || staticLoopJob?.isActive == true) return
         staticLoopJob = scope.launch {
-            while (true) {
+            while (isActive) {
                 try {
                     val pct = interferenceProvider().coerceIn(0f, 100f)
                     if (pct > 1.5f) {
@@ -122,6 +128,8 @@ object AudioSynth {
                     } else {
                         delay(250L)
                     }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     delay(300L)
                 }
@@ -254,10 +262,24 @@ object AudioSynth {
         }
     }
 
-    private fun enqueueBuffer(buffer: ShortArray) {
-        if (audioTrack == null) {
-            initStreamingTrack()
+    fun stop() {
+        staticLoopJob?.cancel()
+        staticLoopJob = null
+        streamingJob?.cancel()
+        streamingJob = null
+        val track = audioTrack
+        audioTrack = null
+        audioQueue.clear()
+        if (track != null) {
+            runCatching { track.pause() }
+            runCatching { track.flush() }
+            runCatching { track.release() }
         }
+        appContext = null
+    }
+
+    private fun enqueueBuffer(buffer: ShortArray) {
+        if (audioTrack == null) return
         if (audioQueue.size < 6) {
             audioQueue.offer(buffer)
         }

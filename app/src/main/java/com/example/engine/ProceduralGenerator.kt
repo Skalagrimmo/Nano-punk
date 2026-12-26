@@ -250,7 +250,7 @@ class ProceduralLevel {
         val leftZ2 = toGrid(-4f)
         for (x in leftX1..leftX2) {
             for (z in leftZ1..leftZ2) {
-                if (x == leftX1 || x == leftX2 || z == leftZ1 || z == leftZ2) {
+                if (x == leftX1 || x == leftX2 || z == leftZ2) {
                     grid[x][z] = "▓" // Room walls
                 } else {
                     grid[x][z] = "◼" // Room floor
@@ -265,7 +265,7 @@ class ProceduralLevel {
         val rightZ2 = toGrid(16f)
         for (x in rightX1..rightX2) {
             for (z in rightZ1..rightZ2) {
-                if (x == rightX1 || x == rightX2 || z == rightZ1 || z == rightZ2) {
+                if (x == rightX2 || z == rightZ1 || z == rightZ2) {
                     grid[x][z] = "▓" // Room walls
                 } else {
                     grid[x][z] = "◼" // Room floor
@@ -298,19 +298,19 @@ class ProceduralLevel {
 
         // 5. Place interactive entities on this floor
         entities.forEach { entity ->
-            if (entity.active && kotlin.math.abs(entity.position.y - floorY) < 2.0f) {
+            if (entity.active && LevelLayout.isOnFloor(entity.position.y, floorY)) {
                 val gx = toGrid(entity.position.x)
                 val gz = toGrid(entity.position.z)
                 if (gx in 1 until size - 1 && gz in 1 until size - 1) {
                     when (entity.type) {
                         EntityType.DRONE -> grid[gx][gz] = "▲"
-                        EntityType.TERMINAL -> grid[gx][gz] = "💻"
+                        EntityType.TERMINAL -> grid[gx][gz] = "▣"
                         EntityType.FORCEFIELD -> {
                             grid[gx][gz] = "⚡"
                             if (grid[gx - 1][gz] == "·" || grid[gx - 1][gz] == "░") grid[gx - 1][gz] = "⚡"
                             if (grid[gx + 1][gz] == "·" || grid[gx + 1][gz] == "░") grid[gx + 1][gz] = "⚡"
                         }
-                        EntityType.UPGRADE -> grid[gx][gz] = "⭐"
+                        EntityType.UPGRADE -> grid[gx][gz] = "★"
                         else -> {}
                     }
                 }

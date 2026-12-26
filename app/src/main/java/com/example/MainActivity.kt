@@ -24,8 +24,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        AudioSynth.init(applicationContext)
-        AudioSynth.startNanobotAmbientStaticGenerator { gameEngine.getNanobotSignalInterference() }
         enableEdgeToEdge()
         setContent {
             MyApplicationTheme {
@@ -49,6 +47,22 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        AudioSynth.init(applicationContext)
+        AudioSynth.startNanobotAmbientStaticGenerator { gameEngine.audioSignal }
+    }
+
+    override fun onStop() {
+        AudioSynth.stop()
+        super.onStop()
+    }
+
+    override fun onPause() {
+        gameEngine.setMovementInput(0f, 0f)
+        super.onPause()
     }
 
     // Support for physical keyboard and gamepad button events
@@ -116,9 +130,10 @@ class MainActivity : ComponentActivity() {
             // Left Stick: Moves player forward/strafe
             val x = event.getAxisValue(MotionEvent.AXIS_X)
             val y = event.getAxisValue(MotionEvent.AXIS_Y)
-            if (Math.abs(x) > 0.15f || Math.abs(y) > 0.15f) {
-                gameEngine.movePlayer(forward = -y, strafe = x)
-            }
+            gameEngine.setMovementInput(
+                forward = if (Math.abs(y) > 0.15f) -y else 0f,
+                strafe = if (Math.abs(x) > 0.15f) x else 0f
+            )
 
             // Right Stick: Looks/Rotates Camera Yaw & Pitch
             val rx = event.getAxisValue(MotionEvent.AXIS_Z)

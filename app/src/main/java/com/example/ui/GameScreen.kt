@@ -37,6 +37,8 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -73,21 +75,27 @@ fun GameScreen(
     var scanWaveRadius by remember { mutableStateOf(0f) }
     var showUpgradeDialog by remember { mutableStateOf(false) }
 
-    // Running the actual 60 FPS update loop
-    LaunchedEffect(Unit) {
-        var lastTime = SystemClock.uptimeMillis()
+    // Fixed 16-ms simulation step. Clamp catch-up after a long frame/backgrounding.
+    LaunchedEffect(engine) {
+        var previous = withFrameNanos { it }
+        var accumulator = 0L
         while (true) {
-            val now = SystemClock.uptimeMillis()
-            val elapsed = now - lastTime
-            if (elapsed >= 16) {
-                val dt = elapsed / 1000f
+            val now = withFrameNanos { it }
+            val elapsed = (now - previous).coerceAtLeast(1L)
+            previous = now
+            accumulator += elapsed.coerceAtMost(80_000_000L)
+            while (accumulator >= 16_000_000L) {
                 engine.updateTicks()
-                gameViewModel.updateWillpowerTick(engine, dt)
-                // Simple FPS calculation
-                engine.fps = (1000f / elapsed).toInt().coerceIn(1, 60)
-                lastTime = now
+                accumulator -= 16_000_000L
             }
-            delay(16)
+            gameViewModel.updateWillpowerTick(engine, elapsed / 1_000_000_000f)
+            engine.fps = (1_000_000_000.0 / elapsed).toInt().coerceIn(1, 240)
+        }
+    }
+    DisposableEffect(engine) {
+        onDispose {
+            engine.setMovementInput(0f, 0f)
+            gameViewModel.onScanAnimationCompleted()
         }
     }
 
@@ -192,12 +200,12 @@ fun GameScreen(
                             engine = engine,
                             willpowerUiState = willpowerUiState,
                             onScan = {
-                                isScanning = true
-                                gameViewModel.scanNanobots(engine)
-                                engine.triggerMenuHaptic(0.8f)
-                                AudioSynth.playSound(SoundType.SCANNER)
-                                AudioSynth.playSound(SoundType.NANOBOT_STATIC, engine.getNanobotSignalInterference())
-                                engine.recoverPlayerPosition()
+                                if (gameViewModel.scanNanobots(engine)) {
+                                    isScanning = true
+                                    engine.triggerMenuHaptic(0.8f)
+                                    AudioSynth.playSound(SoundType.SCANNER)
+                                    AudioSynth.playSound(SoundType.NANOBOT_STATIC, engine.getNanobotSignalInterference())
+                                }
                             }
                         )
                         Spacer(modifier = Modifier.height(8.dp))
@@ -242,12 +250,12 @@ fun GameScreen(
                             engine = engine,
                             willpowerUiState = willpowerUiState,
                             onScan = {
-                                isScanning = true
-                                gameViewModel.scanNanobots(engine)
-                                engine.triggerMenuHaptic(0.8f)
-                                AudioSynth.playSound(SoundType.SCANNER)
-                                AudioSynth.playSound(SoundType.NANOBOT_STATIC, engine.getNanobotSignalInterference())
-                                engine.recoverPlayerPosition()
+                                if (gameViewModel.scanNanobots(engine)) {
+                                    isScanning = true
+                                    engine.triggerMenuHaptic(0.8f)
+                                    AudioSynth.playSound(SoundType.SCANNER)
+                                    AudioSynth.playSound(SoundType.NANOBOT_STATIC, engine.getNanobotSignalInterference())
+                                }
                             }
                         )
                         Spacer(modifier = Modifier.height(6.dp))

@@ -71,6 +71,12 @@ fun VirtualController(engine: GameEngine) {
                         onDragEnd = {
                             joyX = 0f
                             joyY = 0f
+                            engine.setMovementInput(0f, 0f)
+                        },
+                        onDragCancel = {
+                            joyX = 0f
+                            joyY = 0f
+                            engine.setMovementInput(0f, 0f)
                         },
                         onDrag = { change, dragAmount ->
                             change.consume()
@@ -79,7 +85,7 @@ fun VirtualController(engine: GameEngine) {
                             
                             val forwardVal = -joyY / 100f
                             val strafeVal = joyX / 100f
-                            engine.movePlayer(forwardVal, strafeVal)
+                            engine.setMovementInput(forwardVal, strafeVal)
                         }
                     )
                 },

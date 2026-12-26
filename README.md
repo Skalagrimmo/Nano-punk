@@ -1,0 +1,36 @@
+# Nano-punk — Recovery Lab v0.2
+
+First-person vector-wireframe stealth RPG for Android. Three floors, six sequential objectives, willpower-powered abilities, security drones, procedural sound, and optional Hivemind conversations (offline fallback included).
+
+## Build
+
+- JDK 17 (or compatible JDK), Android SDK Platform 36.1 and build tools 36.0.0.
+- The checked-in official Gradle 9.3.1 wrapper is used with existing AGP 9.1.1.
+- Android minSdk 24. Release signing is separate; debug uses AGP's local debug keystore.
+
+```sh
+./gradlew :app:testDebugUnitTest :app:assembleDebug
+```
+
+Windows: `gradlew.bat :app:testDebugUnitTest :app:assembleDebug`.
+
+APK: `app/build/outputs/apk/debug/app-debug.apk`.
+GitHub Actions produces an APK artifact and unit test reports for pushes to `main` or `audit/**`.
+
+Each fresh CI runner creates its own development signing key; if reinstalling an APK over a previous differently signed build fails, uninstall the older test APK first (this erases its local data).
+
+## Recovery changes
+
+- Mission completion driven by terminal override, pickup and lift events, not proximity or animation.
+- Shared three-wall room collision/navigation model; real entrances, aligned LOS, no Unicode-based navigation.
+- One engine-owned Willpower balance; scan and hacking pay actual costs.
+- Correct dash length, forcefield floor membership, noise normalization.
+- Fixed simulation step, continuous touch/gamepad movement, no per-tick position log.
+- Audio streams stop with Activity; normal scan no longer teleports or revives the player.
+- Regression tests include the complete six-objective mission.
+
+The Kotlin Canvas implementation is the Android runtime. `rust_engine/` is an **unintegrated experimental** Bevy/WGSL project and is not required to build the APK. No secret API key is needed to play: the bundled offline dialogue path is the default. Do not embed a production Gemini key in a distributable APK.
+
+## Next
+
+Validate the APK on real hardware (especially Mali-T830 / Galaxy J7 2016), profile render time and allocation pressure, then separately validate Rust and experimental spatial rendering. The CI is the first real Android compilation gate for this recovery branch.

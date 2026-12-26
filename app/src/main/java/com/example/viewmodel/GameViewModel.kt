@@ -37,50 +37,28 @@ class GameViewModel : ViewModel() {
      * Triggers a Nanobot Scan sweep.
      * Depletes willpower based on sensor intensity and nearby nanobot entities.
      */
-    fun scanNanobots(engine: GameEngine) {
-        val currentWp = _uiState.value.willpower
-        if (currentWp < 10f) {
-            _uiState.update {
-                it.copy(
-                    statusMessage = "SCAN_FAILED_WILLPOWER_DEPLETED",
-                    statusDescription = "Neural WILLPOWER too low! Hide in wireframe shadows to recharge."
-                )
-            }
-            return
+    fun scanNanobots(engine: GameEngine): Boolean {
+        if (engine.isGameOver || engine.gameCompleted || engine.isPaused || engine.activeTerminal != null ||
+            _uiState.value.isScanningNanobots) return false
+        val count = engine.level.entities.count { entity ->
+            entity.active && (entity.type == EntityType.DRONE || entity.type == EntityType.TERMINAL) &&
+                com.example.engine.LevelLayout.isOnFloor(entity.position.y, engine.level.floorHeights[engine.currentFloorIndex]) &&
+                engine.getDistanceToPlayer(entity.position) <= 22f
         }
-
-        // Count active Nanobots/Drones within sensor radius
-        val playerX = engine.camera.x
-        val playerZ = engine.camera.z
-        val scanRange = 22f
-
-        val nearbyNanobots = engine.level.entities.filter { entity ->
-            entity.active && (entity.type == EntityType.DRONE || entity.type == EntityType.TERMINAL)
+        val cost = 14f + count * 3.5f
+        if (!engine.spendWillpower(cost)) {
+            _uiState.update { it.copy(willpower = engine.willpowerAccumulator,
+                statusMessage = "SCAN_FAILED_WILLPOWER_DEPLETED",
+                statusDescription = "Requires ${cost.toInt()}% WILLPOWER.") }
+            return false
         }
-
-        val inRangeNanobots = nearbyNanobots.count { entity ->
-            val dx = entity.position.x - playerX
-            val dz = entity.position.z - playerZ
-            sqrt(dx * dx + dz * dz) <= scanRange
-        }
-
-        // Base scan depletion + extra drain per scanned nanobot entity
-        val drainCost = 14f + (inRangeNanobots * 3.5f)
-        val newWp = (currentWp - drainCost).coerceAtLeast(0f)
-
-        // Sync state with GameEngine
-        engine.willpowerAccumulator = newWp
-        engine.willpower = newWp.toInt()
-
         _uiState.update {
-            it.copy(
-                willpower = newWp,
-                isScanningNanobots = true,
-                nanobotsScannedCount = inRangeNanobots,
-                statusMessage = "NANOBOT_SCAN_ACTIVE (-${drainCost.toInt()}% WP)",
-                statusDescription = "Scanned $inRangeNanobots nanobot/sensor nodes in wireframe grid."
-            )
+            it.copy(willpower = engine.willpowerAccumulator, isScanningNanobots = true,
+                nanobotsScannedCount = count,
+                statusMessage = "NANOBOT_SCAN_ACTIVE (-${cost.toInt()}% WP)",
+                statusDescription = "Scanned $count sensor nodes on this floor.")
         }
+        return true
     }
 
     /**
@@ -95,45 +73,20 @@ class GameViewModel : ViewModel() {
      * Regenerates slowly when hiding in the wireframe shadows.
      */
     fun updateWillpowerTick(engine: GameEngine, deltaTimeSeconds: Float) {
-        // Sync initial state if engine willpower differs (e.g. from surge or hit)
-        val engineWp = engine.willpowerAccumulator
-        val isNotDetected = !engine.isDetected
-        val isNotInSight = !engine.isInDroneDetectionZone()
-        val isStealthActive = engine.isStealthFieldActive || engine.stealthCoverFactor > 0.2f
-        val isLowDetectionMeter = engine.stealthDetectionMeter < 15f
-
-        // Hiding in wireframe shadows condition:
-        // Player is not currently detected AND is out of direct drone line-of-sight or under stealth cover.
-        val isHidingInShadows = isNotDetected && (isNotInSight || isStealthActive || isLowDetectionMeter)
-
-        var currentWp = if (kotlin.math.abs(_uiState.value.willpower - engineWp) > 20f && !_uiState.value.isScanningNanobots) {
-            engineWp
-        } else {
-            _uiState.value.willpower
-        }
-
-        var newWp = currentWp
-
-        if (isHidingInShadows) {
-            // Regenerate slowly when hiding in wireframe shadows (+9% WP / sec)
-            val regenRate = 9.0f * deltaTimeSeconds
-            if (currentWp < 100f) {
-                newWp = (currentWp + regenRate).coerceAtMost(100f)
-                engine.willpowerAccumulator = newWp
-                engine.willpower = newWp.toInt()
-            }
-        }
-
+        // The engine alone owns regeneration, drain, and ability costs.
+        val wp = engine.willpowerAccumulator
+        val recovering = engine.isRecoveryActive
         _uiState.update {
             it.copy(
-                willpower = newWp,
-                isHidingInShadows = isHidingInShadows,
-                shadowStealthFactor = if (isHidingInShadows) 1.0f else 0.0f,
+                willpower = wp,
+                isHidingInShadows = recovering,
+                shadowStealthFactor = if (recovering) 1f else engine.stealthCoverFactor,
                 statusMessage = when {
-                    newWp <= 0f -> "CRITICAL: WILLPOWER_DEPLETED"
-                    isHidingInShadows && newWp < 100f -> "HIDING_IN_SHADOWS: REGENERATING WILLPOWER (+9%/s)"
-                    isHidingInShadows -> "HIDING_IN_SHADOWS: WILLPOWER_FULL"
-                    else -> "EXPOSED_TO_GRID: WILLPOWER_DRAINING"
+                    it.isScanningNanobots -> it.statusMessage
+                    wp <= 0f -> "CRITICAL: WILLPOWER_DEPLETED"
+                    recovering && wp < 100f -> "RECOVERING WILLPOWER"
+                    wp >= 100f -> "WILLPOWER_FULL"
+                    else -> "NEURAL RESONANCE ACTIVE"
                 }
             )
         }

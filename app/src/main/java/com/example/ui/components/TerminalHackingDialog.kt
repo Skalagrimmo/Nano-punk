@@ -255,25 +255,7 @@ fun TerminalHackingDialog(
             ) {
                 Button(
                     onClick = {
-                        if (engine.willpower >= 25) {
-                            engine.willpower -= 25
-                            terminal.active = false
-                            engine.triggerMenuHaptic(1.6f)
-
-                            val nearestField = engine.level.entities.firstOrNull { 
-                                it.type == EntityType.FORCEFIELD && 
-                                it.active && 
-                                kotlin.math.abs(it.position.y - terminal.position.y) < 3.0f 
-                            }
-                            if (nearestField != null) {
-                                nearestField.active = false
-                                engine.terminalUnlockedMessage = "SEC-GRID DISABLED"
-                            } else {
-                                engine.terminalUnlockedMessage = "SUBGRID REBOOTED"
-                            }
-
-                            AudioSynth.playSound(SoundType.REBOOT)
-                            engine.activeTerminal = null
+                        if (engine.tryOverrideTerminal(terminal)) {
                             chatHistory.clear()
                         }
                     },

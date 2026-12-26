@@ -89,7 +89,7 @@ fun VectorViewport(
         ).coerceIn(0.01f, 1.0f)
     }
 
-    val nanobotSignal = engine.getNanobotSignalInterference()
+    val nanobotSignal = engine.getNanobotSignalInterference() / 100f
     val willpowerInsanity = (1.0f - engine.willpower / 100f).coerceIn(0.0f, 1.0f)
 
     val buffers = remember { RenderBuffers() }
