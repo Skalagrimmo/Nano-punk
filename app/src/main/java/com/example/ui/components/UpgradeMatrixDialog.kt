@@ -1,6 +1,8 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -53,6 +55,7 @@ fun UpgradeMatrixDialog(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .padding(14.dp)
             ) {
                 // Header Row
@@ -101,7 +104,7 @@ fun UpgradeMatrixDialog(
                     description = "+15% movement velocity & dash leap distance per tier",
                     level = engine.upgradeOverclockLevel,
                     accentColor = CyberCyan,
-                    canAfford = engine.naniteCoresEarned >= (engine.upgradeOverclockLevel + 1) && engine.upgradeOverclockLevel < 3,
+                    canAfford = engine.naniteCoresEarned >= 1 && engine.upgradeOverclockLevel < 3,
                     onUpgrade = { engine.purchaseUpgrade("overclock") }
                 )
 
@@ -113,7 +116,7 @@ fun UpgradeMatrixDialog(
                     description = "+0.5s dash stealth, +2s decoy hologram lifespan, -2 WP cost",
                     level = engine.upgradeCloakLevel,
                     accentColor = CyberMagenta,
-                    canAfford = engine.naniteCoresEarned >= (engine.upgradeCloakLevel + 1) && engine.upgradeCloakLevel < 3,
+                    canAfford = engine.naniteCoresEarned >= 1 && engine.upgradeCloakLevel < 3,
                     onUpgrade = { engine.purchaseUpgrade("cloak") }
                 )
 
@@ -125,7 +128,7 @@ fun UpgradeMatrixDialog(
                     description = "+25% EMP shockwave radius & +30% nanobot stun duration",
                     level = engine.upgradeEmpLevel,
                     accentColor = CyberAmber,
-                    canAfford = engine.naniteCoresEarned >= (engine.upgradeEmpLevel + 1) && engine.upgradeEmpLevel < 3,
+                    canAfford = engine.naniteCoresEarned >= 1 && engine.upgradeEmpLevel < 3,
                     onUpgrade = { engine.purchaseUpgrade("emp") }
                 )
 
@@ -137,7 +140,7 @@ fun UpgradeMatrixDialog(
                     description = "-22% willpower cognitive drain from hostile patrol detection",
                     level = engine.upgradeFirewallLevel,
                     accentColor = CyberGreen,
-                    canAfford = engine.naniteCoresEarned >= (engine.upgradeFirewallLevel + 1) && engine.upgradeFirewallLevel < 3,
+                    canAfford = engine.naniteCoresEarned >= 1 && engine.upgradeFirewallLevel < 3,
                     onUpgrade = { engine.purchaseUpgrade("firewall") }
                 )
 
@@ -178,7 +181,7 @@ private fun UpgradeNodeItem(
     onUpgrade: () -> Unit
 ) {
     val isMax = level >= 3
-    val nextCost = level + 1
+    val nextCost = 1
 
     Box(
         modifier = Modifier

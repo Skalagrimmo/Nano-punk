@@ -112,7 +112,7 @@ class GameEngine {
     
     // Pause and Debug State
     var isPaused by mutableStateOf(false)
-    var isDebugPathDrawing by mutableStateOf(true)
+    var isDebugPathDrawing by mutableStateOf(false)
     var isNoclip by mutableStateOf(false)
     var isInvincible by mutableStateOf(false)
     var isDashing by mutableStateOf(false)
@@ -455,7 +455,7 @@ class GameEngine {
         nearestObstacleDistance = 99f
         
         isPaused = false
-        isDebugPathDrawing = true
+        isDebugPathDrawing = false
         isNoclip = false
         isInvincible = false
         isDashing = false

@@ -1,68 +1,36 @@
 package com.example.ui
 
-import android.os.SystemClock
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.Scaffold
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
-import androidx.compose.runtime.DisposableEffect
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.audio.AudioSynth
 import com.example.audio.SoundType
+import com.example.engine.EntityType
 import com.example.engine.GameEngine
-import com.example.ui.components.GameOverOverlay
-import com.example.ui.components.GamePauseOverlay
-import com.example.ui.components.GameSuccessOverlay
-import com.example.ui.components.StealthControlPanel
-import com.example.ui.components.TacticalTelemetryHUD
-import com.example.ui.components.TerminalHackingDialog
-import com.example.ui.components.UpgradeMatrixDialog
-import com.example.ui.components.VirtualController
+import com.example.ui.components.*
+import com.example.ui.render.Html5TacticalView
 import com.example.ui.render.VectorViewport
 import com.example.viewmodel.GameViewModel
 import kotlinx.coroutines.delay
-import kotlin.math.cos
-import kotlin.math.sin
+
+private enum class Panel { TOOLS, UPGRADES, MAP }
 
 @Composable
 fun GameScreen(
@@ -70,12 +38,52 @@ fun GameScreen(
     onBackToOnboarding: () -> Unit,
     gameViewModel: GameViewModel = viewModel()
 ) {
-    val willpowerUiState by gameViewModel.uiState.collectAsStateWithLifecycle()
     var isScanning by remember { mutableStateOf(false) }
-    var scanWaveRadius by remember { mutableStateOf(0f) }
-    var showUpgradeDialog by remember { mutableStateOf(false) }
+    var scanWaveRadius by remember { mutableFloatStateOf(0f) }
+    var scanMessage by remember { mutableStateOf("") }
+    var panel by remember { mutableStateOf<Panel?>(null) }
+    var showLookHint by remember { mutableStateOf(true) }
+    val isTablet = LocalConfiguration.current.screenWidthDp >= 600
 
-    // Fixed 16-ms simulation step. Clamp catch-up after a long frame/backgrounding.
+    fun pause() {
+        engine.setMovementInput(0f, 0f)
+        engine.isPaused = true
+    }
+    fun resume() {
+        panel = null
+        engine.setMovementInput(0f, 0f)
+        engine.isPaused = false
+    }
+    fun openTools() {
+        pause()
+        panel = Panel.TOOLS
+    }
+    fun scan() {
+        if (gameViewModel.scanNanobots(engine)) {
+            isScanning = true
+            engine.triggerMenuHaptic(0.8f)
+            AudioSynth.playSound(SoundType.SCANNER)
+            AudioSynth.playSound(SoundType.NANOBOT_STATIC, engine.getNanobotSignalInterference())
+            scanMessage = "Scan active"
+        } else if (!isScanning) {
+            scanMessage = "Not enough Willpower"
+        }
+    }
+    fun interact() {
+        val target = engine.getTargetEntityInRange() ?: return
+        engine.setMovementInput(0f, 0f)
+        when (target.type) {
+            EntityType.TERMINAL -> {
+                engine.activeTerminal = target
+                engine.triggerMenuHaptic(1f)
+                AudioSynth.playSound(SoundType.SCANNER)
+            }
+            EntityType.ELEVATOR -> engine.tryActivateElevator()
+            else -> Unit
+        }
+    }
+
+    // Fixed 16-ms simulation; no gameplay input while a modal is visible.
     LaunchedEffect(engine) {
         var previous = withFrameNanos { it }
         var accumulator = 0L
@@ -98,8 +106,16 @@ fun GameScreen(
             gameViewModel.onScanAnimationCompleted()
         }
     }
-
-    // Scanner animation loop
+    LaunchedEffect(Unit) {
+        delay(5500)
+        showLookHint = false
+    }
+    LaunchedEffect(scanMessage) {
+        if (scanMessage.isNotEmpty()) {
+            delay(1600)
+            scanMessage = ""
+        }
+    }
     LaunchedEffect(isScanning) {
         if (isScanning) {
             scanWaveRadius = 0f
@@ -112,234 +128,179 @@ fun GameScreen(
         }
     }
 
-    // Top-level haptic visual feedback state for tactical menus
-    val hapticAnim = remember { Animatable(0f) }
-    var hapticTime by remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(Unit) {
-        val startTime = SystemClock.uptimeMillis()
-        while (true) {
-            hapticTime = (SystemClock.uptimeMillis() - startTime) / 1000f
-            delay(16)
-        }
-    }
-    LaunchedEffect(engine.menuHapticTriggerTime) {
-        if (engine.menuHapticTriggerTime > 0L) {
-            hapticAnim.snapTo(engine.menuHapticIntensity)
-            hapticAnim.animateTo(
-                targetValue = 0f,
-                animationSpec = tween(
-                    durationMillis = 280,
-                    easing = LinearEasing
-                )
-            )
+    BackHandler(enabled = !engine.isGameOver && !engine.gameCompleted) {
+        when {
+            engine.activeTerminal != null -> engine.activeTerminal = null
+            panel != null -> resume()
+            engine.isPaused -> resume()
+            else -> pause()
         }
     }
 
-    val hapticShakeX = if (hapticAnim.value > 0.01f) {
-        (sin(hapticTime * 75f) * 11f * hapticAnim.value).dp
-    } else 0.dp
-    val hapticShakeY = if (hapticAnim.value > 0.01f) {
-        (cos(hapticTime * 65f) * 9f * hapticAnim.value).dp
-    } else 0.dp
-
-    val config = LocalConfiguration.current
-    val isTablet = config.screenWidthDp >= 600
-
-    Scaffold(
-        modifier = Modifier
-            .fillMaxSize()
-            .windowInsetsPadding(WindowInsets.safeDrawing),
-        containerColor = DarkSpace
-    ) { innerPadding ->
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
-            val screenW = maxWidth
-            val screenH = maxHeight
-            val isLandscape = screenW > screenH
-            val isWideLayout = isLandscape || screenW >= 600.dp
-
-            // Main HUD grid splitting controls and rendering viewport dynamically based on display metrics
-            if (isWideLayout) {
-                // Wide / Landscape / Tablet layout - side-by-side adaptive split
-                Row(modifier = Modifier.fillMaxSize()) {
-                    Box(
-                        modifier = Modifier
-                            .weight(if (screenW >= 800.dp) 2.0f else 1.4f)
-                            .fillMaxHeight()
-                            .border(1.dp, CyberGreen.copy(alpha = 0.3f))
-                    ) {
-                        VectorViewport(
-                            engine = engine,
-                            isScanning = isScanning,
-                            scanRadiusProgress = scanWaveRadius,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .offset(x = hapticShakeX, y = hapticShakeY)
-                            .background(Color.Black.copy(alpha = 0.85f))
-                            .border(
-                                width = 1.dp,
-                                color = if (hapticAnim.value > 0.1f) Color.White.copy(alpha = 0.4f) else CyberGreen.copy(alpha = 0.2f)
-                            )
-                            .verticalScroll(rememberScrollState())
-                            .padding(if (screenH < 400.dp) 4.dp else 8.dp)
-                    ) {
-                        TacticalTelemetryHUD(
-                            engine = engine,
-                            onOpenUpgrades = { showUpgradeDialog = true }
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        StealthControlPanel(
-                            engine = engine,
-                            willpowerUiState = willpowerUiState,
-                            onScan = {
-                                if (gameViewModel.scanNanobots(engine)) {
-                                    isScanning = true
-                                    engine.triggerMenuHaptic(0.8f)
-                                    AudioSynth.playSound(SoundType.SCANNER)
-                                    AudioSynth.playSound(SoundType.NANOBOT_STATIC, engine.getNanobotSignalInterference())
-                                }
-                            }
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        VirtualController(engine = engine)
-                    }
+    Box(Modifier.fillMaxSize().background(DarkSpace)) {
+        VectorViewport(engine, isScanning, scanWaveRadius, Modifier.matchParentSize())
+        // Only controls and HUD respect safe areas; the game world itself fills the display.
+        Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+            if (!engine.isGameOver && !engine.gameCompleted && engine.activeTerminal == null && !engine.isPaused) {
+                MobileTouchControls(
+                    engine = engine,
+                    onUse = ::interact,
+                    onScan = ::scan,
+                    onTools = ::openTools,
+                    onPause = ::pause,
+                    modifier = Modifier.matchParentSize()
+                )
+                CompactHud(engine, Modifier.align(Alignment.TopStart).padding(start = 10.dp, top = 8.dp, end = 122.dp))
+                if (showLookHint) {
+                    HudText("Swipe to look", CyberCyan.copy(alpha = 0.78f),
+                        Modifier.align(Alignment.CenterEnd).padding(end = 18.dp))
                 }
-            } else {
-                // Portrait mobile / small display layout - vertical stacked layout
-                Column(modifier = Modifier.fillMaxSize()) {
-                    Box(
-                        modifier = Modifier
-                            .weight(if (screenH >= 700.dp) 1.6f else 1.2f)
-                            .fillMaxWidth()
-                            .border(1.dp, CyberGreen.copy(alpha = 0.3f))
-                    ) {
-                        VectorViewport(
-                            engine = engine,
-                            isScanning = isScanning,
-                            scanRadiusProgress = scanWaveRadius,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .offset(x = hapticShakeX, y = hapticShakeY)
-                            .background(Color.Black.copy(alpha = 0.9f))
-                            .border(
-                                width = 1.dp,
-                                color = if (hapticAnim.value > 0.1f) Color.White.copy(alpha = 0.4f) else Color.Transparent
-                            )
-                            .verticalScroll(rememberScrollState())
-                            .padding(4.dp)
-                    ) {
-                        TacticalTelemetryHUD(
-                            engine = engine,
-                            onOpenUpgrades = { showUpgradeDialog = true }
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        StealthControlPanel(
-                            engine = engine,
-                            willpowerUiState = willpowerUiState,
-                            onScan = {
-                                if (gameViewModel.scanNanobots(engine)) {
-                                    isScanning = true
-                                    engine.triggerMenuHaptic(0.8f)
-                                    AudioSynth.playSound(SoundType.SCANNER)
-                                    AudioSynth.playSound(SoundType.NANOBOT_STATIC, engine.getNanobotSignalInterference())
-                                }
-                            }
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        VirtualController(engine = engine)
-                    }
+                val notice = if (scanMessage.isNotEmpty()) scanMessage else
+                    if (engine.showObjectiveNotification) engine.objectiveNotification.orEmpty() else ""
+                if (notice.isNotEmpty()) {
+                    HudText(notice, CyberAmber,
+                        Modifier.align(Alignment.TopCenter).padding(horizontal = 12.dp).padding(top = 90.dp))
                 }
             }
-
-            // NANITE UPGRADE MATRIX MODAL
-            if (showUpgradeDialog) {
-                UpgradeMatrixDialog(
-                    engine = engine,
-                    onDismiss = { showUpgradeDialog = false }
-                )
+            engine.activeTerminal?.let {
+                TerminalHackingDialog(engine, it, isTablet)
             }
+            if (engine.isGameOver) GameOverOverlay(engine, isTablet)
+            if (engine.gameCompleted) GameSuccessOverlay(engine, isTablet, onBackToOnboarding)
+        }
+    }
 
-            // HACKING / DIALOGUE NODE OVERLAY (Real Gemini AI conversation)
-            if (engine.activeTerminal != null) {
-                TerminalHackingDialog(
-                    engine = engine,
-                    terminal = engine.activeTerminal!!,
-                    isTablet = isTablet,
-                    hapticShakeX = hapticShakeX,
-                    hapticShakeY = hapticShakeY,
-                    hapticAnimVal = hapticAnim.value
-                )
-            }
-
-            // GAME OVER SCREEN (DISINTEGRATED BY NANOBOTS)
-            if (engine.isGameOver) {
-                GameOverOverlay(
-                    engine = engine,
-                    isTablet = isTablet,
-                    hapticShakeX = hapticShakeX,
-                    hapticShakeY = hapticShakeY,
-                    hapticAnimVal = hapticAnim.value
-                )
-            }
-
-            // SUCCESS SCREEN (GAME COMPLETED)
-            if (engine.gameCompleted) {
-                GameSuccessOverlay(
-                    engine = engine,
-                    isTablet = isTablet,
-                    onBackToOnboarding = onBackToOnboarding
-                )
-            }
-
-            // FLOATING PAUSE BUTTON
-            if (!engine.isGameOver && !engine.gameCompleted && engine.activeTerminal == null) {
-                IconButton(
-                    onClick = {
-                        engine.isPaused = !engine.isPaused
-                        engine.triggerMenuHaptic(0.6f)
-                        AudioSynth.playSound(SoundType.HACK)
-                    },
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(12.dp)
-                        .size(40.dp)
-                        .border(1.dp, CyberCyan.copy(alpha = 0.5f), RoundedCornerShape(4.dp))
-                        .background(Color.Black.copy(alpha = 0.6f))
-                        .testTag("pause_toggle_button")
-                ) {
-                    Icon(
-                        imageVector = if (engine.isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
-                        contentDescription = "Toggle Pause",
-                        tint = CyberCyan,
-                        modifier = Modifier.size(24.dp)
-                    )
+    when (panel) {
+        Panel.TOOLS -> TacticalConsole(engine, ::resume,
+            onUpgrades = { panel = Panel.UPGRADES }, onMap = { panel = Panel.MAP },
+            onAbility = { ability -> resume(); ability() })
+        Panel.UPGRADES -> UpgradeMatrixDialog(engine, onDismiss = { panel = Panel.TOOLS })
+        Panel.MAP -> Dialog(onDismissRequest = { panel = Panel.TOOLS },
+            properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            Surface(Modifier.fillMaxSize().padding(12.dp), color = DarkSpace,
+                shape = RoundedCornerShape(10.dp)) {
+                Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ControlButton("BACK", CyberCyan, Modifier.width(96.dp), onClick = { panel = Panel.TOOLS })
+                    Html5TacticalView(engine, Modifier.fillMaxWidth().weight(1f))
                 }
-            }
-
-            // PAUSE OVERLAY (SYSTEM STASIS)
-            if (engine.isPaused) {
-                GamePauseOverlay(
-                    engine = engine,
-                    isTablet = isTablet,
-                    hapticShakeX = hapticShakeX,
-                    hapticShakeY = hapticShakeY,
-                    hapticAnimVal = hapticAnim.value,
-                    onBackToOnboarding = onBackToOnboarding
-                )
             }
         }
+        null -> if (engine.isPaused && engine.activeTerminal == null && !engine.isGameOver && !engine.gameCompleted) {
+            MenuDialog(title = "PAUSED", onDismiss = ::resume) {
+                ControlButton("RESUME", CyberGreen, Modifier.fillMaxWidth(), onClick = ::resume)
+                ControlButton("TACTICAL CONSOLE", CyberCyan, Modifier.fillMaxWidth(), onClick = ::openTools)
+                ControlButton("EXIT MISSION", CyberAmber, Modifier.fillMaxWidth(), onClick = {
+                    engine.resetGame()
+                    onBackToOnboarding()
+                })
+            }
+        }
+    }
+}
+
+@Composable
+private fun HudText(text: String, color: Color, modifier: Modifier = Modifier) {
+    Text(text, modifier.background(Color.Black.copy(alpha = 0.62f), RoundedCornerShape(5.dp))
+        .padding(horizontal = 7.dp, vertical = 4.dp), color = color,
+        fontFamily = FontFamily.Monospace, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+}
+
+@Composable
+private fun CompactHud(engine: GameEngine, modifier: Modifier = Modifier) {
+    val objective = engine.objectives.getOrNull(engine.activeObjectiveIndex)
+    val distance by remember(engine, objective) {
+        derivedStateOf {
+            engine.gameTime
+            objective?.let { engine.getDistanceToPlayer(it.targetPosition).toInt() }
+        }
+    }
+    Column(modifier.widthIn(max = 280.dp)
+        .background(Color.Black.copy(alpha = 0.63f), RoundedCornerShape(7.dp))
+        .padding(horizontal = 8.dp, vertical = 5.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("WP ${engine.willpower}", color = CyberCyan, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+            Box(Modifier.width(64.dp).height(5.dp).background(Color.DarkGray, RoundedCornerShape(2.dp))) {
+                Box(Modifier.fillMaxWidth((engine.willpower / 100f).coerceIn(0f, 1f)).fillMaxHeight()
+                    .background(if (engine.willpower < 25) CyberRed else CyberCyan, RoundedCornerShape(2.dp)))
+            }
+            Text("F${engine.currentFloorIndex}", color = Color.LightGray, fontSize = 12.sp)
+        }
+        if (engine.isDetected || engine.alertProgress > 0.5f) {
+            Text("ALERT ${engine.alertProgress.toInt()}%", color = CyberRed, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+        }
+        if (objective != null) {
+            val title = objective.title.substringAfter(". ")
+            Text(if (distance == null) title else "$title · ${distance}m",
+                color = CyberGreen, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun MenuDialog(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.padding(16.dp).widthIn(max = 440.dp).fillMaxWidth(),
+            color = DarkSpace, shape = RoundedCornerShape(12.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Text(title, color = CyberCyan, fontFamily = FontFamily.Monospace, fontSize = 17.sp)
+                content()
+            }
+        }
+    }
+}
+
+@Composable
+private fun TacticalConsole(
+    engine: GameEngine,
+    onClose: () -> Unit,
+    onUpgrades: () -> Unit,
+    onMap: () -> Unit,
+    onAbility: (() -> Unit) -> Unit
+) {
+    var showDetails by remember { mutableStateOf(false) }
+    MenuDialog("TACTICAL CONSOLE", onClose) {
+        ControlButton("RESUME", CyberGreen, Modifier.fillMaxWidth(), onClick = onClose)
+        engine.objectives.getOrNull(engine.activeObjectiveIndex)?.let {
+            Text(it.title, color = CyberGreen, fontSize = 14.sp)
+            Text(it.description, color = Color.LightGray, fontSize = 13.sp)
+        }
+        TacticalRadarMap(engine, Modifier.fillMaxWidth().height(138.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ControlButton("PING · 10 WP", CyberCyan, Modifier.weight(1f), engine.willpower >= 10) {
+                onAbility(engine::triggerNeuralEchoPing)
+            }
+            val cost = (15 - engine.upgradeCloakLevel * 2).coerceAtLeast(5)
+            ControlButton("DECOY · $cost WP", CyberCyan, Modifier.weight(1f), engine.willpower >= cost && !engine.isDecoyActive) {
+                onAbility(engine::triggerDecoyHologram)
+            }
+        }
+        ControlButton("EMP · ALL WP (MIN 15)", CyberAmber, Modifier.fillMaxWidth(), engine.willpower >= 15) {
+            onAbility(engine::triggerWillpowerSurge)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ControlButton("UPGRADES [${engine.naniteCoresEarned}]", CyberGreen, Modifier.weight(1f), onClick = onUpgrades)
+            ControlButton("MAP", CyberCyan, Modifier.weight(1f), onClick = onMap)
+        }
+        ControlButton(if (showDetails) "HIDE DIAGNOSTICS" else "DIAGNOSTICS", Color.LightGray, Modifier.fillMaxWidth(),
+            onClick = { showDetails = !showDetails })
+        if (showDetails) {
+            Text("FPS ${engine.fps} | MEM ${engine.currentMemory} MB | ENTITIES ${engine.activeEntityCount}",
+                color = Color.LightGray, fontSize = 12.sp)
+            DebugSwitch("Hybrid renderer", engine.isSpatialOpenWorldMode) { engine.isSpatialOpenWorldMode = it }
+            DebugSwitch("Drone paths", engine.isDebugPathDrawing) { engine.isDebugPathDrawing = it }
+            DebugSwitch("Noclip", engine.isNoclip) { engine.isNoclip = it }
+            DebugSwitch("Invulnerability", engine.isInvincible) { engine.isInvincible = it }
+            ScrollingTerminalHUD(engine, Modifier.fillMaxWidth())
+        }
+    }
+}
+
+@Composable
+private fun DebugSwitch(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f), color = Color.LightGray, fontSize = 13.sp)
+        Switch(checked, onCheckedChange = onChange)
     }
 }

@@ -7,6 +7,9 @@ import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
@@ -21,6 +24,7 @@ import com.example.ui.OnboardingScreen
 
 class MainActivity : ComponentActivity() {
     private val gameEngine = GameEngine()
+    private var gameplayActive = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -32,6 +36,13 @@ class MainActivity : ComponentActivity() {
                     color = androidx.compose.ui.graphics.Color.Black
                 ) {
                     var currentScreen by remember { mutableStateOf("onboarding") }
+                    LaunchedEffect(currentScreen) {
+                        gameplayActive = currentScreen == "game"
+                        val controller = WindowCompat.getInsetsController(window, window.decorView)
+                        controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                        if (gameplayActive) controller.hide(WindowInsetsCompat.Type.systemBars())
+                        else controller.show(WindowInsetsCompat.Type.systemBars())
+                    }
 
                     Crossfade(targetState = currentScreen, label = "ScreenTransition") { screen ->
                         when (screen) {
@@ -68,7 +79,7 @@ class MainActivity : ComponentActivity() {
     // Support for physical keyboard and gamepad button events
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         // Only handle when game is active
-        if (gameEngine.activeTerminal != null || gameEngine.isGameOver || gameEngine.gameCompleted) {
+        if (!gameplayActive || gameEngine.isPaused || gameEngine.activeTerminal != null || gameEngine.isGameOver || gameEngine.gameCompleted) {
             return super.onKeyDown(keyCode, event)
         }
 
@@ -123,6 +134,9 @@ class MainActivity : ComponentActivity() {
 
     // Support for gamepad Analog Joysticks
     override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        if (!gameplayActive || gameEngine.isPaused || gameEngine.activeTerminal != null || gameEngine.isGameOver || gameEngine.gameCompleted) {
+            return super.onGenericMotionEvent(event)
+        }
         // Verify input source is a joystick
         if (event.source and InputDevice.SOURCE_CLASS_JOYSTICK == InputDevice.SOURCE_CLASS_JOYSTICK &&
             event.action == MotionEvent.ACTION_MOVE

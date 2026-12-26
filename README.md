@@ -1,4 +1,4 @@
-# Nano-punk — Recovery Lab v0.2
+# Nano-punk — Touch Lab v0.2.1
 
 First-person vector-wireframe stealth RPG for Android. Three floors, six sequential objectives, willpower-powered abilities, security drones, procedural sound, and optional Hivemind conversations (offline fallback included).
 
@@ -30,6 +30,14 @@ CI restores a cached development signing key and saves it immediately after a su
 - Regression tests include the complete six-objective mission.
 
 The Kotlin Canvas implementation is the Android runtime. `rust_engine/` is an **unintegrated experimental** Bevy/WGSL project and is not required to build the APK. No secret API key is needed to play: the bundled offline dialogue path is the default. Do not embed a production Gemini key in a distributable APK.
+
+## Touch controls (0.2.1)
+
+- Full-display first-person view in portrait or landscape; immersive system bars.
+- Left stick moves/strafe continuously, with a radial dead zone and normalized diagonals. Swipe the right half to turn and look up/down (relative, density-independent). Movement and looking can be used together.
+- Scan, dash and contextual USE/LIFT remain at thumb reach. Objective, floor, Willpower and detection stay in the minimal HUD.
+- The tactical console pauses the game and contains radar, map, ping, decoy, EMP, upgrades and optional diagnostics. Resume to continue. Android Back pauses/resumes or dismisses an open panel.
+- Regression tests verify movement/looking direction, density normalization, simultaneous two-finger movement/looking and release.
 
 ## Next
 
