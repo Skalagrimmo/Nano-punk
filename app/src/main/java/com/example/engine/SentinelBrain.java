@@ -29,7 +29,11 @@ public final class SentinelBrain {
         return variant==2&&alerted?.88f+.25f*(float)Math.cos(phase*2f):1f;
     }
     public static boolean clearDeck(int floor,float x,float z,float xx,float zz){
+        return clearDeck(floor,x,z,xx,zz,null);
+    }
+    public static boolean clearDeck(int floor,float x,float z,float xx,float zz,GenesisCollision.Obstacle obstacle){
         float y=DistrictPlan.height(floor);
+        if(obstacle!=null&&obstacle.blocks(x,z,xx,zz,y+1.4f,y+1.4f,.12f,.1f))return false;
         if(DistrictPlan.sweptWallBlocked(x,z,xx,zz,y,y,.12f,1.4f))return false;
         int samples=Math.max(1,(int)Math.ceil(Math.hypot(xx-x,zz-z)/.20f));
         for(int i=1;i<samples;i++){
@@ -50,7 +54,7 @@ public final class SentinelBrain {
         public long lastHeardSerial;
         private float suspicion;
         private float memory,wait,cooldown;
-        private int cursor;
+        private int cursor,routeRevision=-1;
         private List<SentinelNavigator.Point> route=Collections.emptyList();
         private int index;
         public Agent(int variant,int floor,float x,float z,Target[] patrol){
@@ -105,6 +109,7 @@ public final class SentinelBrain {
                 else if(investigating())mode=floor==homeFloor?Mode.PATROL:Mode.RETURN;
             }
             if(connector==null){
+                if(routeRevision!=nav.revision()){route=Collections.emptyList();index=0;planned=null;cooldown=0;routeRevision=nav.revision();}
                 if(wasAlert!=alerted()||wasInvestigating!=investigating()){route=Collections.emptyList();index=0;planned=null;cooldown=0;}
                 if(!alerted()&&!investigating()&&floor!=homeFloor)mode=Mode.RETURN;
                 else if(!alerted()&&!investigating())mode=Mode.PATROL;
@@ -141,7 +146,7 @@ public final class SentinelBrain {
                 if(d<.0001f){index++;continue;}
                 float step=Math.min(d,remaining),ratio=step/d;
                 float nx=x+dx*ratio,nz=z+dz*ratio;
-                var pose=GenesisCollision.step(floor,connector,x,z,nx,nz);
+                var pose=GenesisCollision.step(floor,connector,x,z,nx,nz,nav.obstacle());
                 if(pose==null){
                     // Canonical route is static; an unexpected block fails
                     // closed without moving or teleporting.

@@ -18,6 +18,13 @@ public final class SentinelNavigator {
     private final float[] cost=new float[T],score=new float[T];
     private int stamp=0,heapSize=0;
     private final List<Link> links=new ArrayList<>();
+    private final GenesisCollision.Obstacle obstacle;
+    public GenesisCollision.Obstacle obstacle(){return obstacle;}
+    public int revision(){return obstacle==null?0:obstacle.revision();}
+    private boolean blocked(int f,float x,float z,float xx,float zz){
+        float y=DistrictPlan.height(f);
+        return obstacle!=null&&obstacle.blocks(x,z,xx,zz,y,y,.25f,1.65f);
+    }
     public static final class Point {
         public final int floor; public final float x,z;
         Point(int floor,float x,float z){this.floor=floor;this.x=x;this.z=z;}
@@ -41,12 +48,12 @@ public final class SentinelNavigator {
         if(walk[i]==0)walk[i]=(byte)(DistrictPlan.blocked(x,z,f,.25f)?-1:1);
         return walk[i]==1;
     }
-    private int nearest(int f,float x,float z){
+    private int nearest(int f,float x,float z,boolean dynamic){
         if(f<0||f>=DistrictPlan.FLOORS||!Float.isFinite(x)||!Float.isFinite(z)||DistrictPlan.blocked(x,z,f,.25f))return -1;
         int bx=Math.round(x),bz=Math.round(z),best=-1;float dist=Float.POSITIVE_INFINITY;
         for(int zz=bz-3;zz<=bz+3;zz++)for(int xx=bx-3;xx<=bx+3;xx++){
             float dx=x-xx,dz=z-zz,d=dx*dx+dz*dz;
-            if(d>=dist||!valid(f,xx,zz))continue;
+            if(d>=dist||!valid(f,xx,zz)||(dynamic&&blocked(f,x,z,xx,zz)))continue;
             var to=GenesisCollision.step(f,null,x,z,xx,zz);
             var back=GenesisCollision.step(f,null,xx,zz,x,z);
             if(to!=null&&to.connector==null&&to.floor==f&&back!=null&&back.connector==null&&back.floor==f){
@@ -58,12 +65,14 @@ public final class SentinelNavigator {
     private void add(int from,int to,Point entry,Point exit,float c){
         int n=links.size();links.add(new Link(to,heads[from],c,entry,exit));heads[from]=n;
     }
-    public SentinelNavigator(){
+    public SentinelNavigator(){this(null);}
+    public SentinelNavigator(GenesisCollision.Obstacle obstacle){
+        this.obstacle=obstacle;
         Arrays.fill(masks,(short)-1);Arrays.fill(heads,-1);
         for(var c:DistrictPlan.connectors()){
             Point a=new Point(c.lower,c.x0-.50f*c.ux,c.z0-.50f*c.uz);
             Point b=new Point(c.upper,c.x1+.50f*c.ux,c.z1+.50f*c.uz);
-            int ai=nearest(a.floor,a.x,a.z),bi=nearest(b.floor,b.x,b.z);
+            int ai=nearest(a.floor,a.x,a.z,false),bi=nearest(b.floor,b.x,b.z,false);
             if(ai<0||bi<0)throw new IllegalStateException("No real navigation apron: "+c.id);
             float d=(float)(Math.hypot(x(ai)-a.x,z(ai)-a.z)+Math.hypot(x(bi)-b.x,z(bi)-b.z)+
                 Math.hypot(c.length+1f,DistrictPlan.height(c.upper)-DistrictPlan.height(c.lower)));
@@ -116,7 +125,7 @@ public final class SentinelNavigator {
     /** Exact continuous endpoint reached via grid and authored portal aprons.
      * Empty if no valid route; never snap a goal through a wall. */
     public List<Point> route(int fromFloor,float fromX,float fromZ,int toFloor,float toX,float toZ,boolean vertical){
-        int start=nearest(fromFloor,fromX,fromZ),goal=nearest(toFloor,toX,toZ);
+        int start=nearest(fromFloor,fromX,fromZ,true),goal=nearest(toFloor,toX,toZ,true);
         if(start<0||goal<0||(!vertical&&fromFloor!=toFloor))return Collections.emptyList();
         if(++stamp==0){Arrays.fill(stamps,0);stamp=1;}
         heapSize=0;stamps[start]=stamp;parent[start]=-1;via[start]=-1;cost[start]=0;score[start]=h(start,goal);push(start);
@@ -136,10 +145,12 @@ public final class SentinelNavigator {
                 out.add(new Point(toFloor,toX,toZ));return out;
             }
             int m=mask(i),f=floor(i),x=x(i),z=z(i);
-            for(int k=0;k<8;k++)if((m&(1<<k))!=0)
+            for(int k=0;k<8;k++)if((m&(1<<k))!=0&&!blocked(f,x,z,x+DX[k],z+DZ[k]))
                 relax(i,key(f,x+DX[k],z+DZ[k]),-1,cost[i]+(k<4?1f:1.41421356f),goal);
             if(vertical)for(int l=heads[i];l>=0;l=links.get(l).next){
-                Link a=links.get(l);relax(i,a.to,l,cost[i]+a.cost,goal);
+                Link a=links.get(l);
+                if(!blocked(f,x,z,a.entry.x,a.entry.z)&&!blocked(a.exit.floor,a.exit.x,a.exit.z,x(a.to),z(a.to)))
+                    relax(i,a.to,l,cost[i]+a.cost,goal);
             }
         }
         return Collections.emptyList();

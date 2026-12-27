@@ -14,6 +14,7 @@ import com.example.engine.LatticeGuide
 import com.example.engine.Reconstitution
 import com.example.engine.Point2D
 import com.example.engine.SurfacePlan
+import com.example.engine.ShiftGateField
 import com.example.engine.Vector3D
 import kotlin.math.floor
 import kotlin.math.sqrt
@@ -86,6 +87,22 @@ internal class GenesisSurfaceRenderer {
                     else SurfaceRaster.material(p.district,minOf(p.kind,SurfacePlan.RAMP),coherent,front,light,distance)
                 raster.quad(view,if(lattice && p.kind==SurfacePlan.DECK && camera.y<p.y) LatticeLighting.underside(color) else color)
             }
+        }
+        // Moving shutter faces share the very same depth buffer as static walls.
+        // A fully retracted panel submits no quad; no new bitmap or render pass.
+        for(i in 0 until ShiftGateField.count()) {
+            val gate=ShiftGateField.gate(i)
+            val low=engine.shiftGates.lower(i);val high=engine.shiftGates.upper(i)
+            if(high-low<.005f)continue
+            val dx=gate.x-camera.x;val dz=gate.z-camera.z
+            if(dx*dx+dz*dz>40f*40f ||
+                !camera.isSphereInFrustum(Vector3D(gate.x,(high+low)*.5f,gate.z),5f,w,h))continue
+            camera.viewInto(gate.x1,low,gate.z1,view,0)
+            camera.viewInto(gate.x2,low,gate.z2,view,3)
+            camera.viewInto(gate.x2,high,gate.z2,view,6)
+            camera.viewInto(gate.x1,high,gate.z1,view,9)
+            val coherent=world.stabilityAt(gate.x,gate.z)
+            raster.quad(view,if(coherent>.83f) 0x29413E else 0x392F25)
         }
         if(bitmaps.isEmpty() || bitmaps[0].width!=raster.width() || bitmaps[0].height!=raster.height()) {
             bitmaps=Array(3) {

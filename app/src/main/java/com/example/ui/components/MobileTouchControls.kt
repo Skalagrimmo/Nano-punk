@@ -90,6 +90,7 @@ fun MobileTouchControls(
                             target?.type==EntityType.ELEVATOR -> "LIFT"
                             engine.genesisSource(target?.id.orEmpty())!=null -> "SOURCE"
                             engine.genesisRecord(target?.id.orEmpty())!=null -> "READ"
+                            engine.genesisMode && com.example.engine.ShiftGateField.controlIndex(target?.id.orEmpty())>=0 -> "SHIFT"
                             engine.genesisMode && com.example.engine.ResonanceField.isDevice(target?.id.orEmpty()) -> "LURE"
                             else -> "USE"
                         },

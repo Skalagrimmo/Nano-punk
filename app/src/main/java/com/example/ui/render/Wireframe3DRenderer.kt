@@ -12,6 +12,7 @@ import com.example.engine.Camera
 import com.example.engine.EntityType
 import com.example.engine.GameEngine
 import com.example.engine.Point2D
+import com.example.engine.ShiftGateField
 import com.example.engine.Vector3D
 import com.example.ui.CyberAmber
 import com.example.ui.CyberCyan
@@ -142,6 +143,31 @@ object Wireframe3DRenderer {
         if (genesis != null) {
             surfaces?.render(drawScope,engine,w,h)
             buffers.genesisPhotonics.render(drawScope,engine,time,w,h,surfaces)
+            // Coherent moving ribs, the same endpoints and lower edge as the
+            // opaque panel. The classic diagnostic wireframe also shows state.
+            for(i in 0 until ShiftGateField.count()) {
+                val gate=ShiftGateField.gate(i)
+                val low=engine.shiftGates.lower(i);val high=engine.shiftGates.upper(i)
+                val dx=gate.x-camera.x;val dz=gate.z-camera.z
+                if(dx*dx+dz*dz>40f*40f || !camera.isSphereInFrustum(Vector3D(gate.x,(low+high)*.5f,gate.z),5f,w,h))continue
+                val color=if(engine.shiftGates.moving(i)) Color.White else if(engine.shiftGates.passable(i)) CyberCyan else CyberAmber
+                fun edge(ax:Float,ay:Float,az:Float,bx:Float,by:Float,bz:Float,width:Float=1.6f) {
+                    val a=camera.projectCoherent(Vector3D(ax,ay,az),w,h)
+                    val b=camera.projectCoherent(Vector3D(bx,by,bz),w,h)
+                    if(a!=null&&b!=null)worldStroke(a,b,color,width)
+                }
+                edge(gate.x1,high,gate.z1,gate.x2,high,gate.z2,2.6f)
+                if(high-low>.005f) {
+                    edge(gate.x1,low,gate.z1,gate.x2,low,gate.z2,2.6f)
+                    edge(gate.x1,low,gate.z1,gate.x1,high,gate.z1)
+                    edge(gate.x2,low,gate.z2,gate.x2,high,gate.z2)
+                    for(n in 1..5) {
+                        val t=n/6f;val a=gate.x1+(gate.x2-gate.x1)*t;val b=gate.z1+(gate.z2-gate.z1)*t
+                        edge(a,low,b,a,high,b)
+                    }
+                    edge(gate.x1,(low+high)*.5f,gate.z1,gate.x2,(low+high)*.5f,gate.z2)
+                }
+            }
         } else linesToRender.forEach { line ->
             val cx = (line.start.x + line.end.x) * 0.5f
             val cy = (line.start.y + line.end.y) * 0.5f
@@ -509,7 +535,10 @@ object Wireframe3DRenderer {
                         }
                         EntityType.TERMINAL -> {
                             val isResonator=engine.genesisMode&&com.example.engine.ResonanceField.isDevice(entity.id)
+                            val gateIndex=if(engine.genesisMode) ShiftGateField.controlIndex(entity.id) else -1
                             val tone=when {
+                                gateIndex>=0 -> if(engine.shiftGates.moving(gateIndex)) Color.White
+                                    else if(engine.shiftGates.passable(gateIndex)) CyberCyan else CyberAmber
                                 engine.genesisRecord(entity.id)!=null -> CyberCyan
                                 isResonator && engine.resonatorArmed(entity.id) -> Color.White
                                 isResonator && engine.resonatorRemaining(entity.id)>0f -> CyberAmber.copy(alpha=.45f)
@@ -693,7 +722,7 @@ object Wireframe3DRenderer {
                     if (proj != null) {
                         val (entityLabel, bracketColor) = when (entity.type) {
                             EntityType.DRONE -> Pair("BOT", if (entity.isAlert) CyberRed else CyberMagenta)
-                            EntityType.TERMINAL -> when { engine.genesisSource(entity.id)!=null -> Pair("SOURCE",CyberAmber); engine.genesisRecord(entity.id)!=null -> Pair("LOG",CyberCyan); com.example.engine.ResonanceField.isDevice(entity.id) -> Pair("LURE",CyberAmber); else -> Pair("NODE",CyberAmber) }
+                            EntityType.TERMINAL -> when { engine.genesisSource(entity.id)!=null -> Pair("SOURCE",CyberAmber); engine.genesisRecord(entity.id)!=null -> Pair("LOG",CyberCyan); ShiftGateField.controlIndex(entity.id)>=0 -> Pair("SHIFT",CyberCyan); com.example.engine.ResonanceField.isDevice(entity.id) -> Pair("LURE",CyberAmber); else -> Pair("NODE",CyberAmber) }
                             EntityType.UPGRADE -> Pair("CORE", CyberGreen)
                             EntityType.ELEVATOR -> Pair("LIFT", CyberCyan)
                             EntityType.FORCEFIELD -> Pair("FIELD", CyberAmber)

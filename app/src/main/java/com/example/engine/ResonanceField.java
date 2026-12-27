@@ -75,6 +75,9 @@ public final class ResonanceField {
     }
     /** Same supported deck only. A partition attenuates vibration; a void isolates it. */
     public static float transmission(int floor,float x,float z,float xx,float zz){
+        return transmission(floor,x,z,xx,zz,null);
+    }
+    public static float transmission(int floor,float x,float z,float xx,float zz,GenesisCollision.Obstacle obstacle){
         if(!DistrictPlan.supported(x,z,floor)||!DistrictPlan.supported(xx,zz,floor))return 0;
         int n=Math.max(1,(int)Math.ceil(Math.hypot(xx-x,zz-z)/.45f));
         for(int i=1;i<n;i++){
@@ -82,15 +85,19 @@ public final class ResonanceField {
             if(!DistrictPlan.supported(x+(xx-x)*t,z+(zz-z)*t,floor))return 0;
         }
         float y=DistrictPlan.height(floor);
-        return DistrictPlan.sweptWallBlocked(x,z,xx,zz,y,y,.12f,1.4f)?.42f:1f;
+        return (DistrictPlan.sweptWallBlocked(x,z,xx,zz,y,y,.12f,1.4f)||
+            (obstacle!=null&&obstacle.blocks(x,z,xx,zz,y,y,.12f,1.4f)))?.42f:1f;
     }
     public Event listen(int floor,float x,float z,int variant,long after){
+        return listen(floor,x,z,variant,after,null);
+    }
+    public Event listen(int floor,float x,float z,int variant,long after,GenesisCollision.Obstacle obstacle){
         Event best=null;float bestScore=0;
         for(Event e:events){
             if(e==null||e.serial<=after||e.expires<=time||floor!=e.floor)continue;
             float radius=e.radius*sensitivity(variant),dx=e.x-x,dz=e.z-z,d2=dx*dx+dz*dz;
             if(d2>=radius*radius)continue;
-            radius*=transmission(floor,x,z,e.x,e.z);
+            radius*=transmission(floor,x,z,e.x,e.z,obstacle);
             if(radius<=0||d2>=radius*radius)continue;
             float score=radius-(float)Math.sqrt(d2);
             if(score>bestScore||(score==bestScore&&best!=null&&e.serial>best.serial)){best=e;bestScore=score;}

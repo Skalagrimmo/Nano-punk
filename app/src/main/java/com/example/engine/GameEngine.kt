@@ -269,9 +269,15 @@ class GameEngine(
     val dronePaths = mutableMapOf<String, List<Vector3D>>()
     val dronePathIndices = mutableMapOf<String, Int>()
     private val droneWpIndices = mutableMapOf<String, Int>()
-    private val sentinelNavigator by lazy { SentinelNavigator() }
+    val shiftGates=ShiftGateField()
+    private val sentinelNavigator by lazy { SentinelNavigator(shiftGates) }
     private val sentinelAgents=mutableMapOf<String,SentinelBrain.Agent>()
     internal val resonance=ResonanceField()
+    private val gateOccupancy=ShiftGateField.Occupancy { gate ->
+        gate.near(camera.x,camera.z,camera.y-1.2f) ||
+            level.entities.any { e -> e.active&&e.type==EntityType.DRONE&&
+                gate.near(e.position.x,e.position.z,e.position.y-1.5f) }
+    }
     private var stepDistance=0f
     private var stepCooldown=0f
 
@@ -378,6 +384,8 @@ class GameEngine(
         val dz = playerPos.z - dronePos.z
         val dist = sqrt(dx * dx + dz * dz)
         if (dist > effectiveDetectionRadius) return false
+        if(genesisMode&&shiftGates.blocks(dronePos.x,dronePos.z,playerPos.x,playerPos.z,
+                dronePos.y,playerPos.y,.12f,.1f))return false
         val steps = kotlin.math.ceil(dist / 0.15f).toInt().coerceAtLeast(1)
         for (i in 1 until steps) {
             val t = i.toFloat() / steps
@@ -395,7 +403,7 @@ class GameEngine(
         if(!SentinelBrain.senses(agent.variant,heading,dx,dz,effectiveDetectionRadius*profile.detection))return null
         val playerConnector=activeConnector
         if(playerConnector==null && agent.connector==null && agent.floor==currentFloorIndex) {
-            return if(SentinelBrain.clearDeck(agent.floor,agent.x,agent.z,camera.x,camera.z))
+            return if(SentinelBrain.clearDeck(agent.floor,agent.x,agent.z,camera.x,camera.z,shiftGates))
                 SentinelBrain.Target(currentFloorIndex,camera.x,camera.z,false) else null
         }
         if(playerConnector!=null) {
@@ -410,7 +418,7 @@ class GameEngine(
             val fromUpper=agent.floor==playerConnector.upper && along>=playerConnector.length-2.5f
             if(!fromLower && !fromUpper)return null
             val mouth=playerConnector.point(if(fromLower)-.5f else playerConnector.length+.5f)
-            if(!SentinelBrain.clearDeck(agent.floor,agent.x,agent.z,mouth.x,mouth.z))return null
+            if(!SentinelBrain.clearDeck(agent.floor,agent.x,agent.z,mouth.x,mouth.z,shiftGates))return null
             val exit=playerConnector.point(if(fromLower)playerConnector.length+.5f else -.5f)
             return SentinelBrain.Target(if(fromLower)playerConnector.upper else playerConnector.lower,exit.x,exit.z,true)
         }
@@ -439,13 +447,13 @@ class GameEngine(
         val agent=sentinelAgent(entity)
         val decoy=if(agent.connector==null && isDecoyActive && LevelLayout.isOnFloor(decoyPosition.y,DistrictPlan.height(agent.floor)) &&
             SentinelBrain.senses(agent.variant,pose.heading(),decoyPosition.x-agent.x,decoyPosition.z-agent.z,22f) &&
-            SentinelBrain.clearDeck(agent.floor,agent.x,agent.z,decoyPosition.x,decoyPosition.z))
+            SentinelBrain.clearDeck(agent.floor,agent.x,agent.z,decoyPosition.x,decoyPosition.z,shiftGates))
             SentinelBrain.Target(agent.floor,decoyPosition.x,decoyPosition.z,false) else null
         val player=if(decoy==null)sentinelSight(entity,agent,profile) else null
         val seen=decoy?:player
         val alert=seen!=null||agent.alerted()
         val event=if(!alert&&agent.connector==null&&coherence<.83f)
-            resonance.listen(agent.floor,agent.x,agent.z,agent.variant,agent.lastHeardSerial) else null
+            resonance.listen(agent.floor,agent.x,agent.z,agent.variant,agent.lastHeardSerial,shiftGates) else null
         val heard=event?.let {
             agent.lastHeardSerial=it.serial
             SentinelBrain.Target(it.floor,it.x,it.z,false)
@@ -596,9 +604,20 @@ class GameEngine(
     fun interactWithTarget(): Boolean {
         if (isGameOver || gameCompleted || isPaused || activeTerminal != null) return false
         val target=getTargetEntityInRange() ?: return false
-        setMovementInput(0f,0f)
-        if (target.type == EntityType.ELEVATOR) { tryActivateElevator(); return true }
+        if (target.type == EntityType.ELEVATOR) { setMovementInput(0f,0f);tryActivateElevator(); return true }
         if (target.type != EntityType.TERMINAL) return false
+        val gateIndex=if(genesisMode) ShiftGateField.controlIndex(target.id) else -1
+        if(gateIndex>=0) {
+            if(!shiftGates.toggle(gateIndex,gateOccupancy)) {
+                notifyPlayer("SHUTTER BLOCKED","Clear the doorway")
+                return false
+            }
+            val gate=ShiftGateField.gate(gateIndex)
+            notifyPlayer(if(shiftGates.targetOpen(gateIndex)) "SHUTTER OPENING" else "SHUTTER CLOSING",gate.label)
+            AudioSynth.playSound(SoundType.SCANNER)
+            triggerMenuHaptic(.45f)
+            return true
+        }
         if(genesisMode&&ResonanceField.isDevice(target.id)) {
             val local=genesis?.stabilityAt(target.position.x,target.position.z) ?: 0f
             if(!resonance.arm(target.id,local)) {
@@ -610,6 +629,7 @@ class GameEngine(
             AudioSynth.playSound(SoundType.SCANNER)
             return true
         }
+        setMovementInput(0f,0f)
         activeTerminal=target
         if (genesis?.read(target.id)==true) addLog("ARCHIVE RECOVERED: ${target.name}")
         triggerMenuHaptic(0.8f)
@@ -717,6 +737,7 @@ class GameEngine(
         pathfinders.clear()
         sentinelAgents.clear()
         resonance.reset()
+        shiftGates.reset()
         stepDistance=0f
         stepCooldown=0f
 
@@ -794,7 +815,7 @@ class GameEngine(
 
     private fun tryGenesisStep(x:Float,z:Float): Boolean {
         if(kotlin.math.abs(x-camera.x)+kotlin.math.abs(z-camera.z)<0.00001f) return true
-        val surface=GenesisTraversal.step(currentFloorIndex,activeConnectorId,camera.x,camera.z,x,z) ?: return false
+        val surface=GenesisTraversal.step(currentFloorIndex,activeConnectorId,camera.x,camera.z,x,z,shiftGates) ?: return false
         camera.x=x
         camera.z=z
         camera.y=surface.height+1.2f
@@ -812,7 +833,7 @@ class GameEngine(
 
     // Wall collision checking on horizontal plane
     private fun checkWallCollision(x: Float, z: Float, y: Float): Boolean =
-        level.isBlocked(x,z,y)
+        level.isBlocked(x,z,y)||(genesisMode&&shiftGates.blocks(x,z,x,z,y,y,.25f,1.65f))
 
     // Process elevator activation
     fun tryActivateElevator() {
@@ -898,6 +919,7 @@ class GameEngine(
     }
 
     private fun hasInteractionPath(pos: Vector3D, floorY: Float): Boolean {
+        if(shiftGates.blocks(camera.x,camera.z,pos.x,pos.z,floorY+.8f,floorY+.8f,.15f,.1f))return false
         val steps=kotlin.math.ceil(getDistanceToPlayer(pos)/0.2f).toInt().coerceAtLeast(1)
         for(i in 1 until steps) {
             val t=i.toFloat()/steps
@@ -915,6 +937,7 @@ class GameEngine(
         gameTime += 0.016f
         if(genesisMode){
             resonance.tick(.016f)
+            if(shiftGates.tick(.016f,gateOccupancy)>0)notifyPlayer("SHUTTER REOPENING","Obstruction detected")
             stepCooldown=(stepCooldown-.016f).coerceAtLeast(0f)
         }
         if (moveForward != 0f || moveStrafe != 0f) movePlayer(moveForward, moveStrafe)
@@ -1372,7 +1395,9 @@ class GameEngine(
             } else if((agent?.floor?:getFloorIndexFromY(entity.position.y))!=floor)continue
             if(!ImpulseRules.inCone(impulseOrigin,aim,entity.position,impulseWaveRange)) continue
             // Trace against authored walls, not radar detection distance. Open air is not a wall.
-            if(!ImpulseRules.clearWalls(impulseOrigin,entity.position,floor)) continue
+            if(!ImpulseRules.clearWalls(impulseOrigin,entity.position,floor) ||
+                (genesisMode&&shiftGates.blocks(impulseOrigin.x,impulseOrigin.z,entity.position.x,entity.position.z,
+                    impulseOrigin.y,entity.position.y,.15f,.1f))) continue
             entity.stunTimer=maxOf(entity.stunTimer,ImpulseRules.FREEZE+upgradeEmpLevel*0.5f)
             entity.slowTimer=maxOf(entity.slowTimer,ImpulseRules.SLOW+upgradeEmpLevel*1f)
             entity.isAlert=false
@@ -1533,9 +1558,16 @@ class GameEngine(
             }
         }
 
+        if(genesisMode)for(i in 0 until ShiftGateField.count()){
+            val g=ShiftGateField.gate(i)
+            if(g.floor!=floorIndex||shiftGates.passable(i))continue
+            val dx=pX-pX.coerceIn(g.x1,g.x2);val dz=pZ-pZ.coerceIn(g.z1,g.z2)
+            minDistance=minOf(minDistance,sqrt(dx*dx+dz*dz))
+        }
         // Check distance to nearby wireframe interactive structures & obstacles (Terminals, Doors, Elevators, Forcefields)
         level.entities.forEach { entity ->
-            if (entity.active && (entity.type == EntityType.TERMINAL || entity.type == EntityType.DOOR || entity.type == EntityType.ELEVATOR || entity.type == EntityType.FORCEFIELD)) {
+            if (entity.active && (!genesisMode||ShiftGateField.controlIndex(entity.id)<0) &&
+                (entity.type == EntityType.TERMINAL || entity.type == EntityType.DOOR || entity.type == EntityType.ELEVATOR || entity.type == EntityType.FORCEFIELD)) {
                 val dx = pX - entity.position.x
                 val dz = pZ - entity.position.z
                 val dist = kotlin.math.sqrt(dx * dx + dz * dz)

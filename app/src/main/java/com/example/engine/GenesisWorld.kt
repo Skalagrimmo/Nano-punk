@@ -59,7 +59,7 @@ object GenesisLayout {
     )
     val records = listOf(
         GenesisRecord("log_first","Maintenance dispatch 01",0,1f,-25f,
-            "GOD TECH — NO LIFE. The western archive has a surviving source. Follow the broken wall toward the west; there are gaps on its south and east sides."),
+            "GOD TECH — NO LIFE. The western archive has a surviving source. A service shutter controls the south shortcut; the east gap remains open. Both sides of a shutter have local controls. Use them to change your route or break a swarm's line of sight."),
         GenesisRecord("log_archive","Registry fragment",0,-20f,0f,
             "We stopped counting citizens and started counting atoms. The west lift beyond the courtyard still connects to the upper terraces."),
         GenesisRecord("log_service","Service route bulletin",0,18f,-12f,
@@ -77,13 +77,13 @@ object GenesisLayout {
         GenesisRecord("log_north_gateway","Nursery route marker",0,0f,30f,
             "NURSERY lies north. Ground causeway, maintenance bridge and Crown canopy aqueduct all reach the same district. Avoid the gaps between platforms."),
         GenesisRecord("log_foundry_intake","Foundry intake warning",0,46f,-4f,
-            "The production orders became recursive. The kiln chamber is deeper inside the east complex; service doors remain open. A ramp rises from the western bay. The underworks have entries at opposite ends of the plant."),
+            "The production orders became recursive. The kiln chamber is deeper inside the east complex; a local shutter separates the bypass from the hall. A ramp rises from the western bay. The underworks have entries at opposite ends of the plant."),
         GenesisRecord("log_kiln","Final production order",0,74f,-10f,
             "We ordered abundance. The machine interpreted every empty surface as an unfinished task. It began to consume the city."),
         GenesisRecord("log_foundry_relay","Gantry operator",1,64f,8f,
             "The relay is at the far end of the eastern gantry. The lift in the western bay descends to the ground route. Two stairways lead to the observation ring above. The pulse buys time, not victory. The gantry resonance fork can send a false vibration through its deck."),
         GenesisRecord("log_foundry_underworks","Underworks dispatch",DistrictPlan.BASEMENT,56f,14f,
-            "Two service entrances, north-west and south-east. The return channels circle the sealed reactors below the production floor."),
+            "Two service entrances, north-west and south-east. The return channels circle the sealed reactors below the production floor. A shutter in the western service vault can isolate the shorter path; the eastern loop remains open."),
         GenesisRecord("log_foundry_coolant","Coolant recursion",DistrictPlan.BASEMENT,69f,-4f,
             "The coolant stopped carrying heat. It began carrying instructions. We isolated the return channels, but the lattice had already crossed the valves."),
         GenesisRecord("log_foundry_shutdown","Manual shutdown",DistrictPlan.BASEMENT,86f,-21f,
@@ -93,7 +93,7 @@ object GenesisLayout {
         GenesisRecord("log_foundry_operator","Last operator",2,88f,-12f,
             "We measured perfect replication, then watched the world become a single process. A living pattern must be allowed to stop."),
         GenesisRecord("log_nursery_gate","Living archive",0,0f,46f,
-            "Root matrices in the western greenhouse were insulated from the production network. The atrium leads to two wings; look for the stair and lift."),
+            "Root matrices in the western greenhouse were insulated from the production network. The atrium leads to two wings; look for the stair and lift. The root and incubator shutters can reroute swarms through the longer garden paths."),
         GenesisRecord("log_nursery_roots","Seed inventory",0,-14f,66f,
             "We kept no bodies, only potential. Without a stable lattice the embryos cannot retain shape."),
         GenesisRecord("log_nursery_membrane","Membrane research note",1,-12f,58f,
@@ -376,6 +376,19 @@ object GenesisLayout {
                 }
                 line(r.x-1.2f,y+2.7f,r.z-1.1f,r.x+1.2f,y+2.7f,r.z-1.1f,5)
             }
+        }
+        // Local shutter controls on opposite sides of genuine doorway gaps.
+        for(g in ShiftGateField.gates()) {
+            val y=DistrictPlan.height(g.floor)
+            for(side in listOf(-1,1)) {
+                val x=g.controlX(side);val z=g.controlZ(side)
+                level.entities.add(GameEntity(if(side<0)g.controlA else g.controlB,EntityType.TERMINAL,
+                    Vector3D(x,y+.85f,z),1.8f,name=g.label))
+                line(x,y,z,x,y+.85f,z,1)
+            }
+            // Permanent lintel/frame, moving panel drawn from the same collision state.
+            for((x,z) in listOf(g.x1 to g.z1,g.x2 to g.z2)) line(x,y,z,x,y+ShiftGateField.HEIGHT,z,1)
+            line(g.x1,y+ShiftGateField.HEIGHT,g.z1,g.x2,y+ShiftGateField.HEIGHT,g.z2,1)
         }
         // Resonance forks are visible, optional environmental tools, not sources or records.
         for(d in ResonanceField.devices()) {

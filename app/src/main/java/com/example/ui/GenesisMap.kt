@@ -20,6 +20,7 @@ import com.example.engine.DistrictPlan
 import com.example.engine.GameEngine
 import com.example.engine.GenesisLayout
 import com.example.engine.GenesisTraversal
+import com.example.engine.ShiftGateField
 import com.example.ui.components.ControlButton
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -88,6 +89,12 @@ fun GenesisMap(engine: GameEngine, modifier: Modifier = Modifier) {
                 }
                 for(wall in GenesisLayout.walls) if(wall.floor==deckIndex)
                     drawLine(Color.LightGray,p(wall.x1,wall.z1),p(wall.x2,wall.z2),1.6f)
+                for(i in 0 until ShiftGateField.count()) {
+                    val gate=ShiftGateField.gate(i)
+                    if(gate.floor!=deckIndex)continue
+                    val tone=if(engine.shiftGates.passable(i)) CyberCyan else CyberAmber
+                    drawLine(tone,p(gate.x1,gate.z1),p(gate.x2,gate.z2),2.4.dp.toPx())
+                }
                 for(c in GenesisTraversal.connectors) if(c.lower==deckIndex || c.upper==deckIndex) {
                     val a=c.point(0f); val b=c.point(c.length)
                     // Solid base/shaft footprint, with only the appropriate

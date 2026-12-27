@@ -79,6 +79,11 @@ jobs:
           mkdir -p "$RUNNER_TEMP/resonance-check"
           javac --release 11 -d "$RUNNER_TEMP/resonance-check" app/src/main/java/com/example/engine/DistrictPlan.java app/src/main/java/com/example/engine/GenesisCollision.java app/src/main/java/com/example/engine/SentinelNavigator.java app/src/main/java/com/example/engine/SentinelBrain.java app/src/main/java/com/example/engine/ResonanceField.java tools/ResonanceCheck.java
           java -cp "$RUNNER_TEMP/resonance-check" ResonanceCheck
+      - name: Verify dynamic shutters, alternate routes and interlocks
+        run: |
+          mkdir -p "$RUNNER_TEMP/shift-check"
+          javac --release 11 -d "$RUNNER_TEMP/shift-check" app/src/main/java/com/example/engine/DistrictPlan.java app/src/main/java/com/example/engine/GenesisCollision.java app/src/main/java/com/example/engine/ShiftGateField.java app/src/main/java/com/example/engine/SentinelNavigator.java app/src/main/java/com/example/engine/SentinelBrain.java app/src/main/java/com/example/engine/ResonanceField.java tools/ShiftGateCheck.java
+          java -cp "$RUNNER_TEMP/shift-check" ShiftGateCheck
       - uses: gradle/actions/setup-gradle@v4
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
@@ -124,7 +129,7 @@ jobs:
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: Nano-punk-v0.10.0-resonance-debug
+          name: Nano-punk-v0.11.0-shift-debug
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
       - name: Restore Robolectric SDK download cache

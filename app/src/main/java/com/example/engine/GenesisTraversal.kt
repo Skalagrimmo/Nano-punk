@@ -30,8 +30,8 @@ object GenesisTraversal {
     }
 
     /** Shared continuous collision, also used by the standalone JVM regression suite. */
-    fun step(floor: Int, connector: String?, fromX: Float, fromZ: Float, x: Float,z: Float): GenesisSurface? {
-        val pose=GenesisCollision.step(floor,connector,fromX,fromZ,x,z) ?: return null
+    fun step(floor: Int, connector: String?, fromX: Float, fromZ: Float, x: Float,z: Float, obstacle:GenesisCollision.Obstacle?=null): GenesisSurface? {
+        val pose=GenesisCollision.step(floor,connector,fromX,fromZ,x,z,obstacle) ?: return null
         return GenesisSurface(pose.floor,pose.height,pose.connector)
     }
 }

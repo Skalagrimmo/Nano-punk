@@ -296,4 +296,70 @@ class GenesisArchitectureTest {
         assertTrue(dash!!.radius>step.radius)
         assertNull(engine.resonance.listen(1,engine.camera.x,engine.camera.z,0,0L))
     }
+
+    @Test fun shuttersUseContextualBothSideControlsAndActualMovementClearance() {
+        val engine=GameEngine(true)
+        engine.isInvincible=true
+        engine.level.entities.filter { it.type==EntityType.DRONE }.forEach { it.active=false }
+        val gate=ShiftGateField.gate(0)
+        fun place(side:Int) {
+            engine.currentFloorIndex=gate.floor
+            engine.camera.x=gate.controlX(side);engine.camera.z=gate.controlZ(side)
+            engine.camera.y=DistrictPlan.height(gate.floor)+1.2f
+            engine.camera.yaw=atan2(gate.nx,gate.nz)
+        }
+        place(-1)
+        val progress=engine.genesisProgress()
+        val will=engine.willpower
+        assertEquals(gate.controlA,engine.getTargetEntityInRange()?.id)
+        repeat(20){engine.movePlayer(1f,0f)}
+        assertTrue(engine.camera.z<=gate.z-.25f+.001f)
+        place(-1)
+        assertTrue(engine.interactWithTarget())
+        assertNull(engine.activeTerminal)
+        assertEquals(will,engine.willpower)
+        repeat(20){engine.updateTicks()}
+        repeat(20){engine.movePlayer(1f,0f)}
+        assertTrue("Panel must still block until physically high enough",engine.camera.z<=gate.z-.25f+.001f)
+        repeat(60){engine.updateTicks()}
+        assertTrue(engine.shiftGates.passable(0))
+        repeat(14){engine.movePlayer(1f,0f)}
+        assertTrue(engine.camera.z>gate.z+1f)
+        place(1)
+        assertEquals(gate.controlB,engine.getTargetEntityInRange()?.id)
+        engine.camera.x=gate.x;engine.camera.z=gate.z
+        assertFalse("Cannot lower panel onto player",engine.interactWithTarget())
+        place(1)
+        assertTrue(engine.interactWithTarget())
+        repeat(80){engine.updateTicks()}
+        assertFalse(engine.shiftGates.passable(0))
+        assertEquals(progress,engine.genesisProgress())
+        engine.resetGame()
+        assertFalse(engine.shiftGates.passable(0))
+        assertEquals(progress,engine.genesisProgress())
+    }
+
+    @Test fun closedShutterBlocksDashAndDirectionalPulseButOpenOneDoesNot() {
+        fun prepare(open:Boolean):Pair<GameEngine,GameEntity> {
+            val e=GameEngine(true)
+            e.level.entities.filter { it.type==EntityType.DRONE }.forEach { it.active=false }
+            val g=ShiftGateField.gate(0)
+            e.camera.x=g.controlX(-1);e.camera.z=g.controlZ(-1);e.camera.y=1.2f
+            e.camera.yaw=atan2(g.nx,g.nz)
+            val bot=GameEntity("shift_test_bot",EntityType.DRONE,Vector3D(g.controlX(1),1.5f,g.controlZ(1)))
+            e.level.entities.add(bot)
+            if(open){assertTrue(e.interactWithTarget());e.shiftGates.tick(2f) { false }}
+            return e to bot
+        }
+        val (closed,blockedBot)=prepare(false)
+        closed.triggerImpulse()
+        assertEquals(0f,blockedBot.stunTimer,0f)
+        closed.triggerDash()
+        assertTrue(closed.camera.z<=ShiftGateField.gate(0).z-.25f+.001f)
+        val (open,seenBot)=prepare(true)
+        open.triggerImpulse()
+        assertEquals(ImpulseRules.FREEZE,seenBot.stunTimer,0f)
+        open.triggerDash()
+        assertTrue(open.camera.z>ShiftGateField.gate(0).z)
+    }
 }

@@ -4,6 +4,11 @@ package com.example.engine;
  * wall tests. Independent of Android, so every connector can be exercised on JDK. */
 public final class GenesisCollision {
     private GenesisCollision(){}
+    /** Optional per-world obstruction overlay; static terrain remains immutable. */
+    public interface Obstacle {
+        boolean blocks(float x,float z,float xx,float zz,float feet,float nextFeet,float radius,float bodyHeight);
+        default int revision(){return 0;}
+    }
     public static final float RADIUS=.25f, BODY_HEIGHT=1.65f;
     private static final float EPS=.001f;
     private static final DistrictPlan.ConnectorSpec[] CONNECTORS=DistrictPlan.connectors();
@@ -54,6 +59,9 @@ public final class GenesisCollision {
     /** All callers, including upgrades and dash, take bounded substeps. The
      * proposal is atomic: an obstructed path never changes the caller's pose. */
     public static Pose step(int floor,String connector,float ox,float oz,float x,float z){
+        return step(floor,connector,ox,oz,x,z,null);
+    }
+    public static Pose step(int floor,String connector,float ox,float oz,float x,float z,Obstacle obstacle){
         if(floor<0||floor>=DistrictPlan.FLOORS||!Float.isFinite(ox)||!Float.isFinite(oz)||
             !Float.isFinite(x)||!Float.isFinite(z))return null;
         float distance=(float)Math.hypot(x-ox,z-oz);
@@ -66,7 +74,8 @@ public final class GenesisCollision {
         for(int i=1;i<=count;i++){
             float t=i/(float)count,nx=ox+(x-ox)*t,nz=oz+(z-oz)*t;
             Pose next=candidate(pose.floor,current,px,pz,nx,nz);
-            if(next==null||DistrictPlan.sweptWallBlocked(px,pz,nx,nz,pose.height,next.height,RADIUS,BODY_HEIGHT))return null;
+            if(next==null||DistrictPlan.sweptWallBlocked(px,pz,nx,nz,pose.height,next.height,RADIUS,BODY_HEIGHT)||
+                (obstacle!=null&&obstacle.blocks(px,pz,nx,nz,pose.height,next.height,RADIUS,BODY_HEIGHT)))return null;
             // A supported traversal uses the actual elevation, not a floor-index jump.
             pose=next;current=find(pose.connector);px=nx;pz=nz;
         }
