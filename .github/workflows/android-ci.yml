@@ -54,6 +54,11 @@ jobs:
           mkdir -p "$RUNNER_TEMP/collision-check"
           javac --release 11 -d "$RUNNER_TEMP/collision-check" app/src/main/java/com/example/engine/DistrictPlan.java app/src/main/java/com/example/engine/GenesisCollision.java app/src/main/java/com/example/engine/SurfacePlan.java app/src/main/java/com/example/engine/DistrictNavigator.java tools/CollisionCheck.java
           java -cp "$RUNNER_TEMP/collision-check" CollisionCheck
+      - name: Verify lattice guide topology and spectral material response
+        run: |
+          mkdir -p "$RUNNER_TEMP/lattice-check"
+          javac --release 11 -d "$RUNNER_TEMP/lattice-check" app/src/main/java/com/example/engine/DistrictPlan.java app/src/main/java/com/example/engine/LatticeGuide.java app/src/main/java/com/example/engine/SurfacePlan.java app/src/main/java/com/example/engine/Reconstitution.java app/src/main/java/com/example/ui/render/PhotonField.java app/src/main/java/com/example/ui/render/SurfaceRaster.java app/src/main/java/com/example/ui/render/LatticeLighting.java tools/LatticeCheck.java
+          java -cp "$RUNNER_TEMP/lattice-check" LatticeCheck
       - uses: gradle/actions/setup-gradle@v4
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
@@ -90,7 +95,7 @@ jobs:
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: Nano-punk-v0.5.3-contact-debug
+          name: Nano-punk-v0.6.0-lattice-debug
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
       - name: Run regression tests

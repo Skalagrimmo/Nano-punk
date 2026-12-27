@@ -150,6 +150,7 @@ class GameEngine(
     var isPaused by mutableStateOf(false)
     var isDebugPathDrawing by mutableStateOf(false)
     var solidSurfaces by mutableStateOf(true)
+    var structuralLighting by mutableStateOf(true)
     var isNoclip by mutableStateOf(false)
     var isInvincible by mutableStateOf(false)
     var isDashing by mutableStateOf(false)

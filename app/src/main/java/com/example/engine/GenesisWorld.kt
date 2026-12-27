@@ -161,7 +161,7 @@ object GenesisLayout {
                                 val a=start.toFloat()/n;val b=end.toFloat()/n
                                 val ax=x+(xx-x)*a;val az=z+(zz-z)*a
                                 val bx=x+(xx-x)*b;val bz=z+(zz-z)*b
-                                line(ax,y+1f,az,bx,y+1f,bz,3)
+                                line(ax,y+1f,az,bx,y+1f,bz,LatticeGuide.GUARD)
                                 for(j in start..end step 4) {
                                     val t=j.toFloat()/n;val px=x+(xx-x)*t;val pz=z+(zz-z)*t
                                     line(px,y,pz,px,y+1f,pz,3)
@@ -201,7 +201,7 @@ object GenesisLayout {
         }
         for (wall in walls) with(wall) {
             val y=floor*6f
-            line(x1,y,z1,x2,y,z2); line(x1,y+4f,z1,x2,y+4f,z2,3)
+            line(x1,y,z1,x2,y,z2,LatticeGuide.OUTLINE); line(x1,y+4f,z1,x2,y+4f,z2,LatticeGuide.OUTLINE)
             val n=ceil(sqrt((x2-x1)*(x2-x1)+(z2-z1)*(z2-z1))/3f).toInt().coerceAtLeast(1)
             for (i in 0..n) {
                 val t=i.toFloat()/n; val x=x1+(x2-x1)*t; val z=z1+(z2-z1)*t
@@ -225,10 +225,10 @@ object GenesisLayout {
                         segment(c.point(a,side,h0),c.point(b,side,h0),3)
                         segment(c.point(b,side,h0),c.point(b,side,h1),3)
                     } else segment(c.point(a,side),c.point(b,side),3)
-                    segment(c.point(a,side,h0+1f),c.point(b,side,h1+1f),3)
+                    segment(c.point(a,side,h0+1f),c.point(b,side,h1+1f),LatticeGuide.GUARD)
                     if(i%3==0) segment(c.point(a,side,h0),c.point(a,side,h0+1f),3)
                 }
-                segment(c.point(b,-width,h1),c.point(b,width,h1),0)
+                segment(c.point(b,-width,h1),c.point(b,width,h1),if(i%3==2 || i==steps-1) LatticeGuide.TREAD else 0)
             }
             // Reinforced landing frame at each end.
             for(d in listOf(0f,c.length)) {
@@ -288,11 +288,11 @@ object GenesisLayout {
         for(x in listOf(-12f,12f)) line(x,16f,50f,x,16f,86f,3)
         // Ground causeways are suspended above the void, with clear side rails.
         for(z in listOf(-5f,5f)) {
-            line(32f,1f,z,40f,1f,z,3)
+            line(32f,1f,z,40f,1f,z,LatticeGuide.GUARD)
             for(x in 32..40 step 4) line(x.toFloat(),0f,z,x.toFloat(),1f,z,3)
         }
         for(x in listOf(-5f,5f)) {
-            line(x,1f,32f,x,1f,40f,3)
+            line(x,1f,32f,x,1f,40f,LatticeGuide.GUARD)
             for(z in 32..40 step 4) line(x,0f,z.toFloat(),x,1f,z.toFloat(),3)
         }
         // Distinctive amber portal frames identify the physical district routes.
@@ -311,6 +311,9 @@ object GenesisLayout {
         line(-5f,1.06f,32f,-5f,1.06f,40f,7)
         line(-3f,7.06f,28f,-3f,7.06f,48f,7)
         line(-4f,13.06f,30f,-4f,13.06f,46f,7)
+        // Dotted inlaid tracks are on the deck, not floating objective arrows.
+        // Their physical validity is also covered by standalone topology tests.
+        for(s in LatticeGuide.strips()) line(s.x,s.y,s.z,s.xx,s.y,s.zz,s.role)
         for(l in allLifts.filter { it.floor<it.destination }) {
             val material=if(memoryDistrict(l.id)!=null) 5 else 3
             val y0=l.floor*6f; val y1=l.destination*6f

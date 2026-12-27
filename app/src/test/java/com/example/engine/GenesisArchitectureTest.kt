@@ -115,6 +115,24 @@ class GenesisArchitectureTest {
         assertEquals(1.2f,fromRear.camera.y,0.001f)
     }
 
+    @Test fun latticeMarksAreVisibleGeometryWithoutNewCollisionOrActors() {
+        val engine=GameEngine(true)
+        assertTrue(engine.structuralLighting)
+        val strips=LatticeGuide.strips()
+        assertEquals(70,strips.size)
+        assertEquals(strips.size,engine.level.lines.count { LatticeGuide.added(it.colorType) })
+        assertTrue(engine.level.lines.any { it.colorType==LatticeGuide.GUARD })
+        assertTrue(engine.level.lines.any { it.colorType==LatticeGuide.TREAD })
+        assertTrue(engine.level.lines.any { it.colorType==LatticeGuide.OUTLINE })
+        val entities=engine.level.entities.size
+        for(s in strips) {
+            assertFalse(GenesisLayout.isBlocked((s.x+s.xx)*.5f,(s.z+s.zz)*.5f,s.floor,.10f))
+        }
+        engine.structuralLighting=false
+        assertEquals(entities,engine.level.entities.size)
+        assertEquals(strips.size,engine.level.lines.count { LatticeGuide.added(it.colorType) })
+    }
+
     @Test fun pulseIsDirectionalAndDoesNotHitAcrossWallsOrDecks() {
         val engine=GameEngine(true)
         engine.level.entities.filter{ it.type==EntityType.DRONE }.forEach{it.active=false}

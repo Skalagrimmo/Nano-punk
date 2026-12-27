@@ -9,11 +9,11 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.nativeCanvas
 import com.example.engine.GameEngine
 import com.example.engine.GenesisLayout
-import com.example.engine.GenesisTraversal
+import com.example.engine.LatticeGuide
+import com.example.engine.Reconstitution
 import com.example.engine.Point2D
 import com.example.engine.SurfacePlan
 import com.example.engine.Vector3D
-import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.sqrt
 
@@ -22,6 +22,10 @@ import kotlin.math.sqrt
 internal class GenesisSurfaceRenderer {
     private class Face(val panel:SurfacePlan.Panel) {
         val center=Vector3D(panel.x,panel.y,panel.z)
+        val east=Reconstitution.eastWeight(panel.x)
+        val north=(1f-east)*Reconstitution.northWeight(panel.z)
+        val ordered=LatticeLighting.orderedFace(panel.kind,east,north)
+        val guide=if(panel.kind==SurfacePlan.DECK) LatticeGuide.influence(panel.x,panel.z,panel.floor) else 0f
         val horizontal=FloatArray(GenesisLayout.sources.size)
         val spatial=FloatArray(horizontal.size)
         init {
@@ -38,23 +42,7 @@ internal class GenesisSurfaceRenderer {
     private val chunks by lazy {
         val panels=SurfacePlan.architecture()
         panels.addAll(SurfacePlan.connectorShell())
-        fun add(kind:Int,f:Int,a:Vector3D,b:Vector3D,c:Vector3D,d:Vector3D) {
-            panels.add(SurfacePlan.Panel(kind,f,a.x,a.y,a.z,b.x,b.y,b.z,c.x,c.y,c.z,d.x,d.y,d.z))
-        }
-        for(c in GenesisTraversal.connectors) {
-            // Match the authored visual step count and tread/riser geometry.
-            val n=if(c.stairs) 24 else ceil(c.length/4f).toInt()
-            val width=c.halfWidth
-            for(i in 0 until n) {
-                val a=c.length*i/n;val b=c.length*(i+1)/n
-                val y0=c.height(a);val y1=c.height(b)
-                add(SurfacePlan.RAMP,c.lower,
-                    c.point(a,-width,y0),c.point(a,width,y0),
-                    c.point(b,width,if(c.stairs)y0 else y1),c.point(b,-width,if(c.stairs)y0 else y1))
-                if(c.stairs) add(SurfacePlan.RAMP,c.lower,
-                    c.point(b,-width,y0),c.point(b,width,y0),c.point(b,width,y1),c.point(b,-width,y1))
-            }
-        }
+        panels.addAll(SurfacePlan.connectorTops())
         panels.map { Face(it) }.groupBy { key(cell(it.panel.x),cell(it.panel.z)) }
     }
     val raster=SurfaceRaster()
@@ -78,6 +66,7 @@ internal class GenesisSurfaceRenderer {
         raster.begin(w,h)
         for(i in radii.indices) radii[i]=world.radius(GenesisLayout.sources[i].id)
         val reach=PhotonField.DRAW_DISTANCE+16f
+        val lattice=engine.structuralLighting
         for(cx in cell(camera.x-reach)..cell(camera.x+reach)) for(cz in cell(camera.z-reach)..cell(camera.z+reach)) {
             for(face in chunks[key(cx,cz)] ?: continue) {
                 val p=face.panel
@@ -92,7 +81,9 @@ internal class GenesisSurfaceRenderer {
                 val light=maxOf(sample.emission,world.network.carrierAt(p.x,p.z)*0.34f)
                 val front=minOf(sample.front,1f-PhotonField.smooth((coherent-0.65f)/0.35f))
                 val distance=sqrt(dx*dx+dz*dz)
-                raster.quad(view,SurfaceRaster.material(p.district,p.kind,coherent,front,light,distance))
+                val color=if(lattice) LatticeLighting.face(p.kind,face.ordered,coherent,front,light,face.guide,distance)
+                    else SurfaceRaster.material(p.district,minOf(p.kind,SurfacePlan.RAMP),coherent,front,light,distance)
+                raster.quad(view,color)
             }
         }
         if(bitmaps.isEmpty() || bitmaps[0].width!=raster.width() || bitmaps[0].height!=raster.height()) {

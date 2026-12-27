@@ -8,7 +8,7 @@ import java.util.List;
  */
 public final class SurfacePlan {
     private SurfacePlan(){}
-    public static final int DECK=0, WALL_X=1, WALL_Z=2, RAMP=3;
+    public static final int DECK=0, WALL_X=1, WALL_Z=2, RAMP=3, RISER=4, BASE=5;
     public static final class Panel {
         public final float[] xyz;
         public final int kind, floor, district;
@@ -32,7 +32,7 @@ public final class SurfacePlan {
         return new float[]{c.x0+c.ux*d+c.uz*side,y,c.z0+c.uz*d-c.ux*side};
     }
     private static Panel connectorPanel(DistrictPlan.ConnectorSpec c,float[] a,float[] b,float[] d,float[] e){
-        return new Panel(RAMP,c.lower,a[0],a[1],a[2],b[0],b[1],b[2],d[0],d[1],d[2],e[0],e[1],e[2]);
+        return new Panel(BASE,c.lower,a[0],a[1],a[2],b[0],b[1],b[2],d[0],d[1],d[2],e[0],e[1],e[2]);
     }
     /** Visible closed stair bases: stepped walls for stairs, inclined walls for
      * ramps, with a rear cap. No extra invisible collider under a bridge. */
@@ -51,6 +51,25 @@ public final class SurfacePlan {
             }
             float d=c.length,y=c.height(d);
             out.add(connectorPanel(c,point(c,d,-w,base),point(c,d,w,base),point(c,d,w,y),point(c,d,-w,y)));
+        }
+        return out;
+    }
+
+    public static List<Panel> connectorTops(){
+        List<Panel> out=new ArrayList<>();
+        for(var c:DistrictPlan.connectors()){
+            int n=c.stairs?24:(int)Math.ceil(c.length/4f);float w=c.halfWidth;
+            for(int i=0;i<n;i++){
+                float a=c.length*i/n,b=c.length*(i+1)/n;
+                float ya=c.height(a),yb=c.height(b);
+                float[] p=point(c,a,-w,ya),q=point(c,a,w,ya),
+                    r=point(c,b,w,c.stairs?ya:yb),s=point(c,b,-w,c.stairs?ya:yb);
+                out.add(new Panel(RAMP,c.lower,p[0],p[1],p[2],q[0],q[1],q[2],r[0],r[1],r[2],s[0],s[1],s[2]));
+                if(c.stairs){
+                    p=point(c,b,-w,ya);q=point(c,b,w,ya);r=point(c,b,w,yb);s=point(c,b,-w,yb);
+                    out.add(new Panel(RISER,c.lower,p[0],p[1],p[2],q[0],q[1],q[2],r[0],r[1],r[2],s[0],s[1],s[2]));
+                }
+            }
         }
         return out;
     }

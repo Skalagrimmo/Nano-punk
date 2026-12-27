@@ -79,7 +79,7 @@ public final class CollisionCheck {
         int faces=0;
         var shell=SurfacePlan.connectorShell();
         for(var p:shell){
-            req(p.kind==SurfacePlan.RAMP,"base material");
+            req(p.kind==SurfacePlan.BASE,"base material");
             req(p.y>p.floor*6f,"degenerate base");
             boolean found=false;
             for(var c:DistrictPlan.connectors())if(c.lower==p.floor){

@@ -9,6 +9,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import com.example.engine.Camera
 import com.example.engine.GameEngine
 import com.example.engine.GenesisLayout
+import com.example.engine.LatticeGuide
 import com.example.engine.Line3D
 import com.example.engine.Point2D
 import com.example.engine.Reconstitution
@@ -38,7 +39,7 @@ internal class GenesisPhotonics {
         val sinY=sin(phaseY); val cosY=cos(phaseY)
         var frame=0L
         var visible=false
-        var sx=0f; var sy=0f; var depth=0f
+        var sx=0f; var sy=0f; var rawX=0f; var rawY=0f; var depth=0f
         init {
             for(i in horizontal.indices) {
                 val source=GenesisLayout.sources[i]
@@ -53,6 +54,9 @@ internal class GenesisPhotonics {
         val center=(a.pos+b.pos)*0.5f
         val radius=(b.pos-a.pos).length()*0.5f+0.3f
         val district=GenesisLayout.districtAt(center.x,center.z).id
+        val east=Reconstitution.eastWeight(center.x)
+        val north=(1f-east)*Reconstitution.northWeight(center.z)
+        val ordered=LatticeLighting.orderedWire(material,east,north)
     }
     private var layout:List<Line3D>?=null
     private var first:Line3D?=null
@@ -103,6 +107,7 @@ internal class GenesisPhotonics {
         val warp=PhotonField.warpAmplitude(v.sample.coherence)
         // Time coefficients are common to the whole frame; no per-edge sin/cos.
         if(v.visible) {
+            v.rawX=screen[0];v.rawY=screen[1]
             v.sx=screen[0]+(timeSinX*v.cosX+timeCosX*v.sinX)*4f*warp
             v.sy=screen[1]+(timeCosY*v.cosY-timeSinY*v.sinY)*3f*warp
         }
@@ -120,11 +125,14 @@ internal class GenesisPhotonics {
         timeSinY=sin(time*1.7f); timeCosY=cos(time*1.7f)
         val carrierSin=sin(time*1.2f); val carrierCos=cos(time*1.2f)
         var glows=0
+        val lattice=engine.structuralLighting
         val reach=PhotonField.DRAW_DISTANCE
         for(cx in cell(camera.x-reach)..cell(camera.x+reach)) for(cz in cell(camera.z-reach)..cell(camera.z+reach)) {
             val chunk=buckets[key(cx,cz)] ?: continue
             for(e in chunk) {
-            val visibility=when(e.material) {
+            if(!lattice && LatticeGuide.added(e.material))continue
+            val role=if(lattice) e.material else LatticeGuide.classic(e.material)
+            val visibility=when(role) {
                 4 -> world.network.life(e.district)
                 5 -> world.network.memory(e.district)
                 6 -> power[1]
@@ -137,8 +145,11 @@ internal class GenesisPhotonics {
             if(!camera.isSphereInFrustum(e.center,e.radius,w,h)) continue
             val av=project(e.a,camera,w,h);val bv=project(e.b,camera,w,h)
             if(!av&&!bv) continue
-            var ax=e.a.sx; var ay=e.a.sy; var ad=e.a.depth
-            var bx=e.b.sx; var by=e.b.sy; var bd=e.b.depth
+            // Physical route cues stay attached to rails/treads even while the
+            // surrounding material is unstable and its ordinary mesh deforms.
+            val anchored=lattice && LatticeGuide.isGuide(role)
+            var ax=if(anchored)e.a.rawX else e.a.sx; var ay=if(anchored)e.a.rawY else e.a.sy; var ad=e.a.depth
+            var bx=if(anchored)e.b.rawX else e.b.sx; var by=if(anchored)e.b.rawY else e.b.sy; var bd=e.b.depth
             if(!av || !bv) {
                 val rear=if(!av)e.a else e.b; val frontVertex=if(!av)e.b else e.a
                 if(frontVertex.depth<=SurfaceRaster.NEAR)continue
@@ -151,22 +162,31 @@ internal class GenesisPhotonics {
             if(count==0)continue
             val a=e.a.sample; val b=e.b.sample
             val stable=(a.coherence+b.coherence)*0.5f
-            if(e.material==4 && PhotonField.lifeVisibility(stable)<=0.001f) continue
+            if(role==4 && PhotonField.lifeVisibility(stable)<=0.001f) continue
             val front=maxOf(a.front,b.front)
             val emission=(a.emission+b.emission)*0.5f
             val depth=(ad+bd)*0.5f
             // Slow travelling carrier, phase-linked to the existing shared nodes.
             val carrier=0.5f+0.25f*(carrierSin*(e.a.cosX+e.b.cosX)+carrierCos*(e.a.sinX+e.b.sinX))
-            val spectral=when(e.material) {
-                5 -> Color(0xFFD8D4FF).copy(alpha=PhotonField.depthFactor(depth))
-                6,7 -> (if(e.material==6) Color(0xFFFAD29A) else Color(0xFF8BFFD0))
-                    .copy(alpha=PhotonField.depthFactor(depth)*(0.6f+0.4f*carrier))
-                else -> Color(PhotonField.color(e.material,stable,front,emission,depth,carrier))
+            val distance=if(lattice)sqrt(dx*dx+dz*dz) else depth
+            val radial=if(lattice)LatticeLighting.distanceFade(distance) else PhotonField.depthFactor(depth)
+            val special=role in 4..7
+            val spectral=when(role) {
+                5 -> Color(0xFFD8D4FF).copy(alpha=radial)
+                6,7 -> (if(role==6) Color(0xFFFAD29A) else Color(0xFF8BFFD0))
+                    .copy(alpha=radial*(0.6f+0.4f*carrier))
+                4 -> Color(PhotonField.color(4,stable,front,emission,depth,carrier)).let {
+                    if(lattice)it.copy(alpha=(it.alpha/PhotonField.depthFactor(depth)*radial).coerceIn(0f,1f)) else it
+                }
+                else -> if(lattice)Color(LatticeLighting.wire(role,e.ordered,stable,front,emission,distance,carrier))
+                    else Color(PhotonField.color(role,stable,front,emission,depth,carrier))
             }
             val color=if(visibility<1f) spectral.copy(alpha=spectral.alpha*visibility) else spectral
             // Only highlights get a second, thin halo; no texture, bloom, or
             // full-screen effect. Budget remains constant as the map grows.
-            val bright=front>0.28f || (stable>0.85f && emission>0.46f) || e.material>=4
+            val bright=if(lattice) special || role==1 || (front>0.45f && role==LatticeGuide.OUTLINE) ||
+                (LatticeGuide.isGuide(role) && stable>0.85f && emission>0.46f)
+                else front>0.28f || (stable>0.85f && emission>0.46f) || role>=4
             if(bright && depth<20f && glows<PhotonField.GLOW_BUDGET) {
                 val glowAlpha=color.alpha*0.16f
                 if(count<0) ds.drawLine(color.copy(alpha=glowAlpha),Offset(ax,ay),Offset(bx,by),strokeWidth=4.2f)
@@ -176,7 +196,8 @@ internal class GenesisPhotonics {
                 }
                 glows++
             }
-            val width=if(e.material>=4) 2f else if(e.material==1) 1.6f else 1.15f
+            val width=if(lattice && !special) LatticeLighting.width(role)
+                else if(role>=4) 2f else if(role==1) 1.6f else 1.15f
             if(count<0) ds.drawLine(color,Offset(ax,ay),Offset(bx,by),strokeWidth=width+front*0.55f)
             else {
                 wirePaint.color=color.toArgb();wirePaint.strokeWidth=width+front*0.55f

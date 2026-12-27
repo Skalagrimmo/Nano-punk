@@ -322,6 +322,8 @@ private fun TacticalConsole(
             if(engine.genesisMode) {
                 ControlButton(if(engine.solidSurfaces) "MATERIAL: SOLID" else "MATERIAL: WIREFRAME",
                     CyberCyan,Modifier.fillMaxWidth()) { engine.solidSurfaces=!engine.solidSurfaces }
+                ControlButton(if(engine.structuralLighting) "LIGHT: LATTICE" else "LIGHT: CLASSIC",
+                    CyberCyan,Modifier.fillMaxWidth()) { engine.structuralLighting=!engine.structuralLighting }
                 ControlButton(if(showMorphLab) "HIDE MORPH LAB" else "MORPH LAB",CyberCyan,Modifier.fillMaxWidth()) {
                     showMorphLab=!showMorphLab
                 }
