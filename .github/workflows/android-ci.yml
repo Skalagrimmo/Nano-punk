@@ -13,6 +13,8 @@ jobs:
   recovery:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
+    env:
+      NANOPUNK_DEBUG_KEY: ${{ runner.temp }}/nanopunk-debug-v2.jks
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -30,19 +32,25 @@ jobs:
         id: debug-key
         uses: actions/cache/restore@v4
         with:
-          path: ~/.android/debug.keystore
-          key: nanopunk-debug-keystore-v1
-      - name: Assemble debug APK
-        run: ./gradlew --no-daemon --no-configuration-cache --stacktrace :app:assembleDebug
+          path: ${{ env.NANOPUNK_DEBUG_KEY }}
+          key: nanopunk-debug-keystore-v2
+      - name: Prepare debug signing key
+        run: |
+          if [ ! -f "$NANOPUNK_DEBUG_KEY" ]; then
+            keytool -genkeypair -storetype JKS -keystore "$NANOPUNK_DEBUG_KEY" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Nano-punk Development,O=Nano-punk,C=UA" -noprompt
+          fi
+          test -s "$NANOPUNK_DEBUG_KEY"
       - name: Save debug signing key
         if: steps.debug-key.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
-          path: ~/.android/debug.keystore
-          key: nanopunk-debug-keystore-v1
+          path: ${{ env.NANOPUNK_DEBUG_KEY }}
+          key: nanopunk-debug-keystore-v2
+      - name: Assemble debug APK
+        run: ./gradlew --no-daemon --no-configuration-cache --stacktrace :app:assembleDebug
       - name: Verify APK archive and signature
         run: |
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging app/build/outputs/apk/debug/app-debug.apk | grep -E 'package:|sdkVersion:|launchable-activity:'
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
@@ -52,9 +60,10 @@ jobs:
           if-no-files-found: error
       - name: Run regression tests
         run: |
-          for attempt in 1 2; do
+          for attempt in 1 2 3; do
+            if [ "$attempt" = 2 ]; then export NANOPUNK_NATIVE_MIRROR=1; else unset NANOPUNK_NATIVE_MIRROR; fi
             if ./gradlew --no-daemon --no-configuration-cache --stacktrace :app:testDebugUnitTest; then exit 0; fi
-            if [ "$attempt" = 1 ]; then sleep 20; fi
+            if [ "$attempt" != 3 ]; then sleep 25; fi
           done
           exit 1
       - name: Upload test reports

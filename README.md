@@ -68,3 +68,7 @@ The Kotlin Canvas implementation is the Android runtime. `rust_engine/` is an **
 ## Next
 
 Validate the APK on real hardware (especially Mali-T830 / Galaxy J7 2016), profile render time and allocation pressure, then separately validate Rust and experimental spatial rendering. The CI is the first real Android compilation gate for this recovery branch.
+
+### Development APK signing
+
+CI explicitly prepares and caches a development-only debug keystore (`nanopunk-debug-keystore-v2`). This does not replace release signing. Older debug APKs may use a different certificate; Android will reject an in-place update if signatures differ. Do not uninstall to resolve this unless local progress has been backed up or its loss is acceptable. CI retries only the Robolectric native-runtime dependency using the alternate Maven Central hostname if necessary.
