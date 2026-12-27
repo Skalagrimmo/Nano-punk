@@ -51,9 +51,9 @@ object GenesisLayout {
         GenesisSource("source_kiln","Kiln Source",0,76f,-14f,26f,
             "The Foundry once printed replacement matter. It was never instructed to stop. Restore a bounded production lattice."),
         GenesisSource("source_relay","Relay Source",1,85f,10f,24f,
-            "Conduit restored. The gantries can transmit the new structural signature. Do not mistake manufacture for life."),
+            "Conduit restored. The gantries can transmit the new structural signature once the Genesis Conduit answers. Do not mistake manufacture for life."),
         GenesisSource("source_root","Root Source",0,-14f,62f,25f,
-            "The Nursery stores the last living templates. The root matrices can return structure to tissue, not merely machinery."),
+            "The Nursery stores the last living templates. The root matrices can return structure to tissue, not merely machinery. They require the Crown carrier from Genesis."),
         GenesisSource("source_canopy","Canopy Source",2,14f,78f,27f,
             "The canopy is listening. Life is not the absence of failure; it is a pattern able to begin again.")
     )
@@ -99,6 +99,27 @@ object GenesisLayout {
         GenesisLift("lift_root_up",0,1,-14f,70f),GenesisLift("lift_root_down",1,0,-14f,70f),
         GenesisLift("lift_canopy_up",1,2,14f,78f),GenesisLift("lift_canopy_down",2,1,14f,78f)
     )
+
+    // Memory infrastructure is absent until the local structure and a carrier link
+    // are restored. Its landings already have physical decks; no mandatory route is gated.
+    val memoryRecords = listOf(
+        GenesisRecord("memory_genesis_log","Recovered civic memory",2,5f,24f,
+            "The city was not built as a weapon. Each district depended on the others. Send a carrier through Foundry and the living templates through Nursery."),
+        GenesisRecord("memory_foundry_log","Bounded manufacture",1,88f,-7f,
+            "The reconstructed relay now rejects recursive orders. A limited production loop can support organic tissue without consuming it."),
+        GenesisRecord("memory_nursery_log","First living signature",2,-8f,80f,
+            "The membranes remember their own shape. This is no longer a simulation of a seed. It is a beginning.")
+    )
+    val memoryLifts = listOf(
+        GenesisLift("memory_genesis_up",0,2,-4f,24f), GenesisLift("memory_genesis_down",2,0,-4f,24f),
+        GenesisLift("memory_foundry_up",0,1,86f,-12f), GenesisLift("memory_foundry_down",1,0,86f,-12f),
+        GenesisLift("memory_nursery_up",0,2,-14f,80f), GenesisLift("memory_nursery_down",2,0,-14f,80f)
+    )
+    val allRecords = records + memoryRecords
+    val allLifts = lifts + memoryLifts
+    private val memoryDistricts = (memoryRecords.map { it.id to districtAt(it.x,it.z).id } +
+        memoryLifts.map { it.id to districtAt(it.x,it.z).id }).toMap()
+    fun memoryDistrict(id:String):Int? = memoryDistricts[id]
 
     /** Continuous collision across district and platform seams. */
     fun isBlocked(x:Float,z:Float,floor:Int,radius:Float=0.25f):Boolean =
@@ -240,10 +261,18 @@ object GenesisLayout {
             for(x in listOf(-5f,5f)) line(x,0f,gz,x,6f,gz,1)
             line(-5f,6f,gz,5f,6f,gz,1)
         }
-        for(l in lifts.filter { it.floor<it.destination }) {
+        // Two different spectral carrier bands ride the already supported links.
+        // Material 6 is Foundry's power signal, 7 Nursery's living-template signal.
+        line(32f,1.06f,-5f,40f,1.06f,-5f,6)
+        line(26f,7.06f,5f,46f,7.06f,5f,6)
+        line(-5f,1.06f,32f,-5f,1.06f,40f,7)
+        line(-3f,7.06f,28f,-3f,7.06f,48f,7)
+        line(-4f,13.06f,30f,-4f,13.06f,46f,7)
+        for(l in allLifts.filter { it.floor<it.destination }) {
+            val material=if(memoryDistrict(l.id)!=null) 5 else 3
             val y0=l.floor*6f; val y1=l.destination*6f
             for(dx in listOf(-1.3f,1.3f)) for(dz in listOf(-1.3f,1.3f)) {
-                line(l.x+dx,y0,l.z+dz,l.x+dx,y1+3f,l.z+dz,3)
+                line(l.x+dx,y0,l.z+dz,l.x+dx,y1+3f,l.z+dz,material)
             }
         }
         for (s in sources) {
@@ -265,13 +294,45 @@ object GenesisLayout {
                 }
             }
         }
-        for (r in records) level.entities.add(GameEntity(r.id,EntityType.TERMINAL,Vector3D(r.x,r.floor*6f+0.8f,r.z),2.2f,name=r.title,value=r.text))
-        for (l in lifts) {
+        for (r in allRecords) {
+            val memory=memoryDistrict(r.id)!=null
+            level.entities.add(GameEntity(r.id,EntityType.TERMINAL,Vector3D(r.x,r.floor*6f+0.8f,r.z),2.2f,active=!memory,name=r.title,value=r.text))
+            if(memory) {
+                val y=r.floor*6f
+                // Reconstructed archive alcove: an architectural outline, not a solid obstacle.
+                for(dx in listOf(-1.2f,1.2f)) {
+                    line(r.x+dx,y,r.z+1.1f,r.x+dx,y+2.7f,r.z+1.1f,5)
+                    line(r.x+dx,y+2.7f,r.z+1.1f,r.x+dx,y+2.7f,r.z-1.1f,5)
+                }
+                line(r.x-1.2f,y+2.7f,r.z-1.1f,r.x+1.2f,y+2.7f,r.z-1.1f,5)
+            }
+        }
+        // Compact native material life: different branching profiles on each district.
+        for((f,x,z) in listOf(Triple(0,-24f,9f),Triple(1,-16f,12f),Triple(2,5f,20f),
+            Triple(0,54f,-10f),Triple(1,88f,17f),Triple(0,84f,-19f),
+            Triple(0,-14f,68f),Triple(0,14f,74f),Triple(0,0f,84f),
+            Triple(1,-14f,76f),Triple(2,16f,66f),Triple(2,-13f,78f))) {
+            if(isBlocked(x,z,f)) continue
+            val y=f*6f
+            val nursery=districtAt(x,z).id==2
+            val h=if(nursery) 3.2f else 1.6f
+            line(x,y,z,x,y+h,z,4)
+            for(i in 0..3) {
+                val a=i*1.5707963f
+                val dx=kotlin.math.cos(a)*(if(nursery) 1.5f else 0.7f)
+                val dz=kotlin.math.sin(a)*(if(nursery) 1.5f else 0.7f)
+                line(x,y+h*0.4f,z,x+dx,y+h*0.72f,z+dz,4)
+                line(x+dx,y+h*0.72f,z+dz,x+dx*0.7f,y+h,z+dz*0.7f,4)
+            }
+        }
+        for (l in allLifts) {
+            val memory=memoryDistrict(l.id)!=null
+            val material=if(memory) 5 else 3
             val y=l.floor*6f
-            level.entities.add(GameEntity(l.id,EntityType.ELEVATOR,Vector3D(l.x,y,l.z),2.2f,name="Lift to F${l.destination}"))
+            level.entities.add(GameEntity(l.id,EntityType.ELEVATOR,Vector3D(l.x,y,l.z),2.2f,active=!memory,name=if(memory) "Memory lift to F${l.destination}" else "Lift to F${l.destination}"))
             for (dx in listOf(-1.2f,1.2f)) for (dz in listOf(-1.2f,1.2f))
-                line(l.x+dx,y,l.z+dz,l.x+dx,y+3f,l.z+dz,3)
-            line(l.x-1.2f,y+3f,l.z-1.2f,l.x+1.2f,y+3f,l.z+1.2f,3)
+                line(l.x+dx,y,l.z+dz,l.x+dx,y+3f,l.z+dz,material)
+            line(l.x-1.2f,y+3f,l.z-1.2f,l.x+1.2f,y+3f,l.z+1.2f,material)
         }
         listOf(Triple(0,24f,24f),Triple(1,16f,2f),Triple(2,4f,18f),
             Triple(0,66f,-18f),Triple(1,78f,8f),Triple(0,16f,58f),Triple(2,-14f,60f)).forEachIndexed { i,(floor,x,z) ->
@@ -286,13 +347,15 @@ object GenesisLayout {
 /** Activated source identities are durable. Their expanding visual field is simulation time, not wall time. */
 class GenesisWorld(initial: GenesisProgress = GenesisProgress()) {
     private val radii = mutableStateMapOf<String,Float>()
+    val network = Reconstitution()
     val journal = mutableStateListOf<String>()
     var progressListener: ((GenesisProgress)->Unit)? = null
     private var checkpointId:String?=null
     init {
         GenesisLayout.sources.filter { it.id in initial.sources }.forEach { radii[it.id]=it.radius }
-        GenesisLayout.records.filter { it.id in initial.journal }.forEach { journal.add(it.id) }
+        GenesisLayout.allRecords.filter { it.id in initial.journal }.forEach { journal.add(it.id) }
         checkpointId=initial.checkpoint?.takeIf { isActivated(it) }
+        network.snap(settledMask())
     }
     val activatedCount get() = radii.size
     val totalSources get() = GenesisLayout.sources.size
@@ -300,10 +363,16 @@ class GenesisWorld(initial: GenesisProgress = GenesisProgress()) {
     val allSettled get() = allActivated && GenesisLayout.sources.all { (radii[it.id] ?: 0f) >= it.radius }
     fun isActivated(id: String) = radii.containsKey(id)
     fun source(id: String) = GenesisLayout.sources.firstOrNull { it.id==id }
-    fun record(id: String) = GenesisLayout.records.firstOrNull { it.id==id }
+    fun record(id: String) = GenesisLayout.allRecords.firstOrNull { it.id==id }
+    fun available(id:String) = GenesisLayout.memoryDistrict(id)?.let { network.memoryReady(it) } ?: true
+    private fun settledMask():Int {
+        var mask=0
+        for(s in GenesisLayout.sources) if((radii[s.id] ?: 0f)>=s.radius) mask=mask or Reconstitution.bit(s.id)
+        return mask
+    }
     fun progress() = GenesisProgress(radii.keys.toSet(),journal.toSet(),checkpointId)
     fun checkpointSource() = checkpointId?.let { source(it) }
-    fun restoreSettled() { GenesisLayout.sources.forEach { if (isActivated(it.id)) radii[it.id]=it.radius } }
+    fun restoreSettled() { GenesisLayout.sources.forEach { if (isActivated(it.id)) radii[it.id]=it.radius }; network.snap(settledMask()) }
     fun activate(id: String): Boolean {
         if (source(id)==null || isActivated(id)) return false
         radii[id]=0.6f
@@ -312,7 +381,7 @@ class GenesisWorld(initial: GenesisProgress = GenesisProgress()) {
         return true
     }
     fun read(id: String): Boolean {
-        if (record(id)==null || id in journal) return false
+        if (record(id)==null || !available(id) || id in journal) return false
         journal.add(id); progressListener?.invoke(progress()); return true
     }
     fun tick(dt: Float) {
@@ -320,10 +389,11 @@ class GenesisWorld(initial: GenesisProgress = GenesisProgress()) {
             val r=radii[s.id] ?: continue
             if (r<s.radius) radii[s.id]=(r+dt*7f).coerceAtMost(s.radius)
         }
+        network.tick(settledMask(),dt)
     }
     fun radius(id: String) = radii[id] ?: 0f
     fun stabilityAt(x: Float,z: Float): Float {
-        var stability=0f
+        var stability=network.baselineAt(x,z)
         for (s in GenesisLayout.sources) {
             val r=radii[s.id] ?: continue
             val dx=x-s.x; val dz=z-s.z

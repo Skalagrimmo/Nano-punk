@@ -34,6 +34,11 @@ jobs:
           mkdir -p "$RUNNER_TEMP/districts-check"
           javac --release 11 -d "$RUNNER_TEMP/districts-check" app/src/main/java/com/example/engine/DistrictPlan.java app/src/main/java/com/example/engine/DistrictNavigator.java tools/DistrictsCheck.java
           java -cp "$RUNNER_TEMP/districts-check" DistrictsCheck
+      - name: Verify standalone Reconstitution network and AI profiles
+        run: |
+          mkdir -p "$RUNNER_TEMP/reconstitution-check"
+          javac --release 11 -d "$RUNNER_TEMP/reconstitution-check" app/src/main/java/com/example/engine/Reconstitution.java tools/ReconstitutionCheck.java
+          java -cp "$RUNNER_TEMP/reconstitution-check" ReconstitutionCheck
       - uses: gradle/actions/setup-gradle@v4
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
@@ -70,7 +75,7 @@ jobs:
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: Nano-punk-v0.4.0-districts-debug
+          name: Nano-punk-v0.5.0-reconstitution-debug
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
       - name: Run regression tests

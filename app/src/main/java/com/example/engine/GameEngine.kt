@@ -33,7 +33,7 @@ class GameEngine(
     fun genesisDistrict() = GenesisLayout.districtAt(camera.x,camera.z)
     fun genesisSignal(): String {
         val world = genesis ?: return ""
-        if (world.allActivated) return if (world.allSettled) "ALL SOURCES ONLINE" else "STABILIZING"
+        if (world.allActivated) return if (world.network.allLiving()) "LIFE RETURNS" else "RECONSTITUTING"
         val here=genesisDistrict()
         val local=GenesisLayout.sources.filter { !world.isActivated(it.id) &&
             GenesisLayout.districtAt(it.x,it.z).id==here.id }
@@ -523,9 +523,10 @@ class GameEngine(
             world.restoreSettled()
             level.entities.forEach { entity ->
                 if (world.isActivated(entity.id)) entity.active=false
+                if (entity.id.startsWith("memory_")) entity.active=world.available(entity.id)
                 if (entity.type==EntityType.DRONE && world.stabilityAt(entity.position.x,entity.position.z)>0.95f) entity.active=false
             }
-            districtSettled=world.allSettled
+            districtSettled=world.network.allLiving()
             world.checkpointSource()?.let { anchor ->
                 if(!GenesisLayout.isBlocked(anchor.x,anchor.z,anchor.floor))
                     camera=Camera(x=anchor.x,y=anchor.floor*6f+1.2f,z=anchor.z,yaw=0f,pitch=0f)
@@ -680,7 +681,8 @@ class GameEngine(
         if (isGameOver || gameCompleted || isPaused || activeTerminal != null) return
         if (genesisMode) {
             val target = getTargetEntityInRange() ?: return
-            val lift = GenesisLayout.lifts.firstOrNull { it.id == target.id && it.floor == currentFloorIndex } ?: return
+            val lift = GenesisLayout.allLifts.firstOrNull { it.id == target.id && it.floor == currentFloorIndex } ?: return
+            if(genesis?.available(lift.id)!=true) return
             val destY = level.floorHeights[lift.destination]
             if (level.isBlocked(lift.x,lift.z,destY)) return
             setMovementInput(0f,0f)
@@ -817,9 +819,17 @@ class GameEngine(
 
         genesis?.let { world ->
             world.tick(0.016f)
-            if (world.allSettled && !districtSettled) {
+            // Memory assets are preauthored and never regenerate the geometry cache.
+            // Only the availability flag changes after the reconstruction fade.
+            for(entity in level.entities) if(entity.id.startsWith("memory_") && !entity.active && world.available(entity.id)) {
+                entity.active=true
+                if(entity.id.endsWith("_log")) {
+                    addLog("MEMORY RECOVERED: ${GenesisLayout.districtAt(entity.position.x,entity.position.z).name}")
+                }
+            }
+            if (world.network.allLiving() && !districtSettled) {
                 districtSettled=true
-                notifyPlayer("ALL SOURCES ONLINE", "Life signals returning. Explore freely.")
+                notifyPlayer("LIFE RETURNS", "All districts reconstituted. Explore freely.")
                 addLog("GOD TECH — LIFE RETURNS")
             }
             if (localStability()>0.9f) restoreWillpower(0.10f)
@@ -864,7 +874,9 @@ class GameEngine(
 
             when (entity.type) {
                 EntityType.DRONE -> {
-                    if (genesisMode && (genesis?.stabilityAt(entity.position.x,entity.position.z) ?: 0f)>0.95f) {
+                    val coherence=genesis?.stabilityAt(entity.position.x,entity.position.z) ?: 0f
+                    val profile=if(genesisMode) Reconstitution.sentinel(entity.morphVariant) else null
+                    if (genesisMode && coherence>0.95f) {
                         entity.active=false
                         entity.isAlert=false
                         dronePaths.remove(entity.id)
@@ -887,7 +899,7 @@ class GameEngine(
                             val dx=entity.position.x-camera.x; val dz=entity.position.z-camera.z
                             if(dx*dx+dz*dz>52f*52f) {
                                 if(entity.isAlert) { entity.isAlert=false; dronePaths.remove(entity.id); dronePathIndices.remove(entity.id) }
-                                entity.morphState().advance(0.016f,if(slowed) ImpulseRules.SLOW_MULTIPLIER else 1f,false,0f,0f)
+                                entity.morphState().advance(0.016f,(if(slowed) ImpulseRules.SLOW_MULTIPLIER else 1f)*(1f-coherence*(profile?.susceptibility ?: 0f)),false,0f,0f)
                                 return@forEach
                             }
                         }
@@ -910,7 +922,7 @@ class GameEngine(
                         if (sameFloor && !isInvincible && !isDashing && !canSeeDecoy && (!genesisMode || localStability()<0.9f)) {
                             val d = getDistanceToPlayer(entity.position)
                             val los = hasLineOfSight(entity.position, playerPos, droneFloorIndex)
-                            if (los && d < effectiveDetectionRadius) { // Reduced detection radius when near wireframe obstacles
+                            if (los && d < effectiveDetectionRadius*(profile?.detection ?: 1f)) { // Reduced detection radius when near wireframe obstacles
                                 canSeePlayer = true
                             }
                         }
@@ -989,7 +1001,8 @@ class GameEngine(
                                 dronePathIndices[entity.id] = activePathIndex + 1
                             } else {
                                 // Nanobots travel faster when alert/detecting the player
-                                val speed = (if (entity.isAlert) 3.2f else 1.8f) * (if(slowed) ImpulseRules.SLOW_MULTIPLIER else 1f)
+                                val baseSpeed=profile?.speed(entity.isAlert,coherence) ?: (if(entity.isAlert) 3.2f else 1.8f)
+                                val speed = baseSpeed * (if(slowed) ImpulseRules.SLOW_MULTIPLIER else 1f)
                                 val step = speed * 0.016f
                                 val ratio = (step / dist).coerceAtMost(1.0f)
                                 val nextX=entity.position.x+dx*ratio
@@ -1006,7 +1019,7 @@ class GameEngine(
                         // All shape, turn and tension animation uses the same
                         // simulation clock as locomotion. Stunned branch never advances it.
                         if(genesisMode) entity.morphState().advance(0.016f,
-                            if(slowed) ImpulseRules.SLOW_MULTIPLIER else 1f,entity.isAlert,
+                            (if(slowed) ImpulseRules.SLOW_MULTIPLIER else 1f)*(1f-coherence*(profile?.susceptibility ?: 0f)),entity.isAlert,
                             entity.position.x-previousDronePosition.x,
                             entity.position.z-previousDronePosition.z)
                         // Track player detection alert level

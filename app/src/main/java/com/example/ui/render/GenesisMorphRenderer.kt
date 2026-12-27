@@ -6,6 +6,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import com.example.engine.Camera
 import com.example.engine.GameEntity
 import com.example.engine.Morphogenesis
+import com.example.engine.Reconstitution
 import com.example.engine.Vector3D
 import kotlin.math.sqrt
 
@@ -75,7 +76,7 @@ internal class GenesisMorphRenderer {
             frozen -> 0x85F3FF
             slowed -> 0xFFB55E
             entity.isAlert -> 0xFF405E
-            else -> 0xE977A5
+            else -> Reconstitution.sentinel(entity.morphVariant).color
         }
         val opacity=(1f-distance/30f).coerceIn(0.14f,1f)
         val canvas=ds.drawContext.canvas.nativeCanvas

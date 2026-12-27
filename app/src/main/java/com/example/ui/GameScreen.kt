@@ -238,9 +238,10 @@ private fun CompactHud(engine: GameEngine, modifier: Modifier = Modifier) {
                 engine.localStability()>0.9f
             } }
             val district by remember(engine) { derivedStateOf { engine.gameTime; engine.genesisDistrict().name } }
+            val stage by remember(engine) { derivedStateOf { engine.gameTime; world.network.stage(engine.genesisDistrict().id) } }
             Text("${district.uppercase()} · ${world.activatedCount}/${world.totalSources} · "+(if(stable) "STABLE" else "UNSTABLE"),
                 color=if(stable) CyberGreen else CyberAmber,fontSize=12.sp,maxLines=2)
-            Text(signal,color=CyberCyan,fontSize=11.sp,maxLines=2)
+            Text("$stage · $signal",color=CyberCyan,fontSize=11.sp,maxLines=2)
         } else if (objective != null) {
             val title = objective.title.substringAfter(". ")
             Text(if (distance == null) title else "$title · ${distance}m",
@@ -282,7 +283,7 @@ private fun TacticalConsole(
         }
         engine.genesis?.let { world ->
             Text("Sources restored: ${world.activatedCount}/${world.totalSources}",color=CyberGreen,fontSize=14.sp)
-            Text("Find sources across Genesis, Foundry (east) and Nursery (north). Use ground causeways, skybridges, lifts and stairs.",color=Color.LightGray,fontSize=13.sp)
+            Text("Conduit ↔ Relay powers Foundry. Crown ↔ Root connects Nursery. Restoring both carriers lets living patterns emerge in completed districts. Memory lifts and archives return when local structure and power are restored.",color=Color.LightGray,fontSize=13.sp)
             ControlButton(if(showJournal) "HIDE JOURNAL" else "JOURNAL [${world.journal.size}]",CyberCyan,Modifier.fillMaxWidth()) {
                 showJournal=!showJournal
             }

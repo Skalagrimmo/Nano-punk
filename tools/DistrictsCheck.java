@@ -59,7 +59,7 @@ public final class DistrictsCheck {
             steps+=path(f,x,z,id);
             if(id.startsWith("source_"))sources++;else logs++;
         }
-        require(sources==7&&logs==16,"expected seven source identities and sixteen recovered logs, actual "+sources+"/"+logs);
+        require(sources==7&&logs==19,"expected seven source identities and nineteen authored logs, actual "+sources+"/"+logs);
         pass("all "+sources+" sources and "+logs+" logs reachable on actual A* topology");
 
         Pattern lift=Pattern.compile("GenesisLift\\(\"([^\"]+)\",(\\d+),(\\d+),(-?[0-9.]+)f,(-?[0-9.]+)f\\)");
@@ -68,8 +68,8 @@ public final class DistrictsCheck {
             int f=Integer.parseInt(m.group(2)),dest=Integer.parseInt(m.group(3)),x=Math.round(Float.parseFloat(m.group(4))),z=Math.round(Float.parseFloat(m.group(5)));
             steps+=path(f,x,z,m.group(1));path(dest,x,z,m.group(1)+" destination");lifts++;
         }
-        require(lifts==12,"six two-way lifts");
-        pass("six lift pairs have real supported landings");
+        require(lifts==18,"nine two-way lifts");
+        pass("nine lift pairs have real supported landings");
 
         String traversals=Files.readString(Path.of("app/src/main/java/com/example/engine/GenesisTraversal.kt"));
         Pattern conn=Pattern.compile("GenesisConnector\\(\"([^\"]+)\",\"[^\"]+\",(\\d+),(\\d+),(-?[0-9.]+)f,(-?[0-9.]+)f,(-?[0-9.]+)f,(-?[0-9.]+)f,");

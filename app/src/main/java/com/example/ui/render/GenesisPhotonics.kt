@@ -7,6 +7,7 @@ import com.example.engine.Camera
 import com.example.engine.GameEngine
 import com.example.engine.GenesisLayout
 import com.example.engine.Line3D
+import com.example.engine.Reconstitution
 import com.example.engine.Vector3D
 import kotlin.math.floor
 import kotlin.math.cos
@@ -23,6 +24,10 @@ internal class GenesisPhotonics {
         val horizontal=FloatArray(GenesisLayout.sources.size)
         val spatialSquared=FloatArray(horizontal.size)
         val sample=PhotonField.Sample()
+        // Doorway transition weights, baked once for each shared endpoint.
+        val east=Reconstitution.eastWeight(pos.x)
+        val north=(1f-east)*Reconstitution.northWeight(pos.z)
+        val genesis=1f-east-north
         private val phaseX=pos.x*0.42f+pos.z*0.33f
         private val phaseY=pos.y*0.45f+pos.z*0.32f
         val sinX=sin(phaseX); val cosX=cos(phaseX)
@@ -43,6 +48,7 @@ internal class GenesisPhotonics {
     private class Edge(val a:Vertex,val b:Vertex,val material:Int) {
         val center=(a.pos+b.pos)*0.5f
         val radius=(b.pos-a.pos).length()*0.5f+0.3f
+        val district=GenesisLayout.districtAt(center.x,center.z).id
     }
     private var layout:List<Line3D>?=null
     private var first:Line3D?=null
@@ -52,6 +58,8 @@ internal class GenesisPhotonics {
     private fun key(x:Int,z:Int) = (x.toLong() shl 32) or (z.toLong() and 0xffffffffL)
     private val radii=FloatArray(GenesisLayout.sources.size)
     private val limits=FloatArray(radii.size) { GenesisLayout.sources[it].radius }
+    private val baseline=FloatArray(3)
+    private val power=FloatArray(3)
     private var frame=0L
     private var timeSinX=0f; private var timeCosX=0f
     private var timeSinY=0f; private var timeCosY=0f
@@ -78,6 +86,12 @@ internal class GenesisPhotonics {
         v.visible=p!=null
         if(p==null) return false
         PhotonField.sample(v.horizontal,v.spatialSquared,radii,limits,v.sample)
+        val regional=baseline[0]*v.genesis+baseline[1]*v.east+baseline[2]*v.north
+        if(regional>v.sample.coherence) {
+            v.sample.coherence=regional
+            v.sample.front=minOf(v.sample.front,1f-PhotonField.smooth((regional-0.65f)/0.35f))
+        }
+        v.sample.emission=maxOf(v.sample.emission,(power[0]*v.genesis+power[1]*v.east+power[2]*v.north)*0.34f)
         val warp=PhotonField.warpAmplitude(v.sample.coherence)
         // Time coefficients are common to the whole frame; no per-edge sin/cos.
         v.sx=p.x+(timeSinX*v.cosX+timeCosX*v.sinX)*4f*warp
@@ -91,6 +105,7 @@ internal class GenesisPhotonics {
         val camera=engine.camera
         cache(engine.level.lines)
         for(i in radii.indices) radii[i]=world.radius(GenesisLayout.sources[i].id)
+        for(d in 0..2) { baseline[d]=world.network.baseline(d); power[d]=world.network.power(d) }
         frame++
         timeSinX=sin(time*2.1f); timeCosX=cos(time*2.1f)
         timeSinY=sin(time*1.7f); timeCosY=cos(time*1.7f)
@@ -100,6 +115,14 @@ internal class GenesisPhotonics {
         for(cx in cell(camera.x-reach)..cell(camera.x+reach)) for(cz in cell(camera.z-reach)..cell(camera.z+reach)) {
             val chunk=buckets[key(cx,cz)] ?: continue
             for(e in chunk) {
+            val visibility=when(e.material) {
+                4 -> world.network.life(e.district)
+                5 -> world.network.memory(e.district)
+                6 -> power[1]
+                7 -> power[2]
+                else -> 1f
+            }
+            if(visibility<=0.001f) continue
             val dx=e.center.x-camera.x; val dz=e.center.z-camera.z
             if(dx*dx+dz*dz>PhotonField.DRAW_DISTANCE*PhotonField.DRAW_DISTANCE) continue
             if(!camera.isSphereInFrustum(e.center,e.radius,w,h)) continue
@@ -113,16 +136,22 @@ internal class GenesisPhotonics {
             val start=Offset(e.a.sx,e.a.sy); val end=Offset(e.b.sx,e.b.sy)
             // Slow travelling carrier, phase-linked to the existing shared nodes.
             val carrier=0.5f+0.25f*(carrierSin*(e.a.cosX+e.b.cosX)+carrierCos*(e.a.sinX+e.b.sinX))
-            val color=Color(PhotonField.color(e.material,stable,front,emission,depth,carrier))
+            val spectral=when(e.material) {
+                5 -> Color(0xFFD8D4FF).copy(alpha=PhotonField.depthFactor(depth))
+                6,7 -> (if(e.material==6) Color(0xFFFAD29A) else Color(0xFF8BFFD0))
+                    .copy(alpha=PhotonField.depthFactor(depth)*(0.6f+0.4f*carrier))
+                else -> Color(PhotonField.color(e.material,stable,front,emission,depth,carrier))
+            }
+            val color=if(visibility<1f) spectral.copy(alpha=spectral.alpha*visibility) else spectral
             // Only highlights get a second, thin halo; no texture, bloom, or
             // full-screen effect. Budget remains constant as the map grows.
-            val bright=front>0.28f || (stable>0.85f && emission>0.46f) || e.material==4
+            val bright=front>0.28f || (stable>0.85f && emission>0.46f) || e.material>=4
             if(bright && depth<20f && glows<PhotonField.GLOW_BUDGET) {
                 val glowAlpha=color.alpha*0.16f
                 ds.drawLine(color.copy(alpha=glowAlpha),start,end,strokeWidth=4.2f)
                 glows++
             }
-            val width=if(e.material==4) 2f else if(e.material==1) 1.6f else 1.15f
+            val width=if(e.material>=4) 2f else if(e.material==1) 1.6f else 1.15f
             ds.drawLine(color,start,end,strokeWidth=width+front*0.55f)
             }
         }

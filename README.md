@@ -1,4 +1,4 @@
-# Nano-punk — Districts v0.4.0
+# Nano-punk — Reconstitution v0.5.0
 
 First-person vector-wireframe immersive RPG for Android. **GOD TECH — NO LIFE.** Restore a continuous world damaged by the nanoplague. The legacy Recovery scenario remains in the engine and tests; the Android entry point now opens Genesis.
 
@@ -102,6 +102,21 @@ java -cp /tmp/nanopunk-morphogenesis MorphogenesisCheck
 mkdir -p /tmp/nanopunk-districts
 javac --release 11 -d /tmp/nanopunk-districts app/src/main/java/com/example/engine/DistrictPlan.java app/src/main/java/com/example/engine/DistrictNavigator.java tools/DistrictsCheck.java
 java -cp /tmp/nanopunk-districts DistrictsCheck
+```
+
+## Reconstitution (0.5.0)
+
+- Same three districts, seven freely activatable sources and all original connections. Conduit + Relay form the eastern carrier; Crown + Root form the northern carrier. Both endpoints must settle before transmission begins. The existing individual expanding fields still work, and a district's wider coherence now rises with completed local structure, incoming carrier power and life. Regional background coherence blends smoothly at causeways; power follows the physical bridge rails as distinct amber/green spectral bands.
+- Completed local structure plus a linked carrier reconstructs a memory lift pair and archive alcove in each district (three new two-way lift pairs, three new read-only archives, nineteen records total). These are optional shortcuts to existing floors, never locks on the original routes. Their wireframes fade in before they become usable. Both carriers plus a completed local district allow its organic lattice to gradually germinate. On full restoration the whole world becomes coherent, and exploration remains open.
+- Fold pursues more quickly, Arc senses farther, Coil patrols faster and responds more strongly to partial coherence. Their stable identities have distinct neutral hues while all retain continuous morphing, identical pulse freeze/slow rules and same full-stability neutralization. No extra actors or expensive AI planning.
+- All phase and availability state derives from settled source IDs, so existing saves remain valid; reopening restores the settled result rather than replaying growth. Existing journal can store the three new IDs. No new persistent fields. A new player can restore all seven sources in any order.
+- Visibility changes use preauthored geometry and the existing spatial cache; district blend weights are baked per vertex, and only three region values are snapped per frame. Existing halo budget stays 48. No new shaders, textures or streaming. New life is stylized non-colliding branching geometry, not a biological simulation; architecture alcoves and lifts do not add physical rooms or change collision.
+- Independent tests exhaust all 128 source subsets, save reconstruction, boundary continuity and enemy profile differences; topology checks cover all seven sources, nineteen records and nine lift pairs. Android regression exercises reconstruction, memory lift travel and archive persistence. On-device rendering/performance still needs verification.
+
+```sh
+mkdir -p /tmp/nanopunk-reconstitution
+javac --release 11 -d /tmp/nanopunk-reconstitution app/src/main/java/com/example/engine/Reconstitution.java tools/ReconstitutionCheck.java
+java -cp /tmp/nanopunk-reconstitution ReconstitutionCheck
 ```
 
 ## Design north stars

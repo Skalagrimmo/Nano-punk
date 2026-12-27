@@ -30,8 +30,8 @@ class GenesisWorldTest {
         for(floor in 0..2) {
             val pathfinder=DijkstraPathfinder(level,floor*6f)
             val points = (GenesisLayout.sources.filter { it.floor==floor }.map { it.x to it.z } +
-                GenesisLayout.records.filter { it.floor==floor }.map { it.x to it.z } +
-                GenesisLayout.lifts.filter { it.floor==floor }.map { it.x to it.z })
+                GenesisLayout.allRecords.filter { it.floor==floor }.map { it.x to it.z } +
+                GenesisLayout.allLifts.filter { it.floor==floor }.map { it.x to it.z })
             val start=if(floor==0) 0f to -28f else points.last()
             for((x,z) in points) {
                 assertFalse("Interactable on blocked cell ($floor,$x,$z)",level.isBlocked(x,z,floor*6f))
@@ -154,5 +154,55 @@ class GenesisWorldTest {
         assertEquals(78f,restored.camera.z,0.001f)
         assertTrue("log_first" in restored.genesis!!.journal)
         assertFalse(restored.level.entities.first { it.id=="source_canopy" }.active)
+    }
+
+    @Test fun memoryLiftsAndArchivesUnlockWithoutGatingOriginalRoutes() {
+        val initial=GenesisProgress(setOf("source_kiln","source_relay"))
+        val engine=GameEngine(true,initial)
+        val world=engine.genesis!!
+        assertFalse(world.network.memoryReady(1))
+        val locked=moveTo(engine,"memory_foundry_up")
+        assertFalse(locked.active)
+        assertFalse(engine.interactWithTarget())
+        assertFalse(world.read("memory_foundry_log"))
+        moveTo(engine,"lift_foundry_up")
+        assertTrue(engine.interactWithTarget()) // ordinary route never locked
+        assertEquals(1,engine.currentFloorIndex)
+
+        val conduit=moveTo(engine,"source_conduit")
+        assertTrue(engine.interactWithTarget())
+        assertTrue(engine.tryOverrideTerminal(conduit))
+        assertFalse(world.network.memoryReady(1))
+        repeat(800) { world.tick(0.016f) }
+        engine.updateTicks()
+        assertTrue(world.network.memoryReady(1))
+        assertEquals(0f,world.network.life(1),0f) // north carrier not linked
+        assertTrue(locked.active)
+        moveTo(engine,"memory_foundry_up")
+        assertTrue(engine.interactWithTarget())
+        assertEquals(1,engine.currentFloorIndex)
+        assertTrue(engine.interactWithTarget())
+        assertEquals(0,engine.currentFloorIndex)
+        moveTo(engine,"memory_foundry_log")
+        assertTrue(engine.interactWithTarget())
+        assertTrue("memory_foundry_log" in world.journal)
+        val reopened=GameEngine(true,world.progress())
+        assertTrue(reopened.genesis!!.network.memoryReady(1))
+        assertTrue("memory_foundry_log" in reopened.genesis!!.journal)
+        assertTrue(reopened.level.entities.first { it.id=="memory_foundry_down" }.active)
+    }
+
+    @Test fun fullRestorationDerivedFromOldSaveLeavesWorldExplorable() {
+        val progress=GenesisProgress(GenesisLayout.sources.map { it.id }.toSet(),setOf("log_first"))
+        val engine=GameEngine(true,progress)
+        assertTrue(engine.genesis!!.network.allLiving())
+        assertFalse(engine.gameCompleted)
+        assertTrue(engine.level.entities.filter { it.id.startsWith("memory_") }.all { it.active })
+        assertTrue(engine.level.entities.filter { it.type==EntityType.DRONE }.none { it.active })
+        for(d in GenesisLayout.districts) {
+            val x=(d.bounds.x1+d.bounds.x2)*0.5f
+            val z=(d.bounds.z1+d.bounds.z2)*0.5f
+            assertEquals(1f,engine.genesis!!.stabilityAt(x,z),0.0001f)
+        }
     }
 }

@@ -43,6 +43,9 @@ fun GenesisMap(engine: GameEngine, modifier: Modifier = Modifier) {
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
             for(i in 0..2) ControlButton("F$i",if(i==deckIndex) CyberGreen else CyberCyan,Modifier.weight(1f)) { deckIndex=i }
         }
+        val restoration=if(region==-1) GenesisLayout.districts.joinToString(" · ") { "${it.name}: ${world.network.stage(it.id)}" }
+            else world.network.stage(region)
+        Text(restoration,color=CyberGreen,fontSize=11.sp,maxLines=2)
         if(region==1 && deckIndex==2) Text("Foundry has two decks. F2 connects Genesis and Nursery.",color=Color.LightGray,fontSize=11.sp)
         Canvas(Modifier.weight(1f).fillMaxWidth().background(Color.Black)) {
             val margin=if(region==-1) 5f else 8f
@@ -59,7 +62,9 @@ fun GenesisMap(engine: GameEngine, modifier: Modifier = Modifier) {
             clipRect {
                 for(deck in GenesisLayout.platforms[deckIndex]) {
                     val pos=p(deck.x1,deck.z2); val sz=Size((deck.x2-deck.x1)*scale,(deck.z2-deck.z1)*scale)
+                    val baseline=world.network.baselineAt((deck.x1+deck.x2)*0.5f,(deck.z1+deck.z2)*0.5f)
                     drawRect(Color(0xFF18333A),pos,sz)
+                    if(baseline>0f) drawRect(CyberGreen.copy(alpha=baseline*0.18f),pos,sz)
                     drawRect(CyberCyan.copy(alpha=0.55f),pos,sz,style=Stroke(1f))
                 }
                 for(source in GenesisLayout.sources) {
@@ -86,11 +91,11 @@ fun GenesisMap(engine: GameEngine, modifier: Modifier = Modifier) {
                     val landing=if(deckIndex==c.lower) a else b
                     drawCircle(CyberMagenta,2.5.dp.toPx(),p(landing.x,landing.z))
                 }
-                for(lift in GenesisLayout.lifts) if(lift.floor==deckIndex) {
+                for(lift in GenesisLayout.allLifts) if(lift.floor==deckIndex && world.available(lift.id)) {
                     val at=p(lift.x,lift.z)
-                    drawRect(CyberCyan,at-Offset(3.dp.toPx(),3.dp.toPx()),Size(6.dp.toPx(),6.dp.toPx()),style=Stroke(1.5f))
+                    drawRect(if(GenesisLayout.memoryDistrict(lift.id)!=null) CyberMagenta else CyberCyan,at-Offset(3.dp.toPx(),3.dp.toPx()),Size(6.dp.toPx(),6.dp.toPx()),style=Stroke(1.5f))
                 }
-                for(log in GenesisLayout.records) if(log.floor==deckIndex && log.id in world.journal)
+                for(log in GenesisLayout.allRecords) if(log.floor==deckIndex && log.id in world.journal)
                     drawCircle(CyberAmber,2.5.dp.toPx(),p(log.x,log.z))
                 if(region==-1) {
                     paint.textSize=10.dp.toPx()
@@ -108,6 +113,6 @@ fun GenesisMap(engine: GameEngine, modifier: Modifier = Modifier) {
                 }
             }
         }
-        Text("White: you · Cyan: lift · Pink: ramp/stair · Green: restored · Amber: read log",color=Color.LightGray,fontSize=10.sp)
+        Text("White: you · Cyan: lift · Pink: ramp/stair or memory lift · Green: restored · Amber: read log",color=Color.LightGray,fontSize=10.sp)
     }
 }
