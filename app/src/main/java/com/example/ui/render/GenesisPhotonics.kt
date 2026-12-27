@@ -75,6 +75,7 @@ internal class GenesisPhotonics {
     private val ringCos=FloatArray(41) { cos(it*6.2831853f/40f) }
     private val ringSin=FloatArray(41) { sin(it*6.2831853f/40f) }
 
+    private val nurseryGrowth=NurseryGrowthRenderer()
     private val screen=FloatArray(3)
     private val near=FloatArray(3)
     private val wirePoints=FloatArray(SurfaceRaster.MAX_LINE_FLOATS)
@@ -207,6 +208,7 @@ internal class GenesisPhotonics {
             }
             }
         }
+        nurseryGrowth.render(ds,camera,world.network,w,h,surfaces?.raster)
         renderSources(ds,engine,w,h,surfaces)
     }
 

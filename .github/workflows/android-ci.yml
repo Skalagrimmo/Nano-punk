@@ -64,6 +64,11 @@ jobs:
           mkdir -p "$RUNNER_TEMP/underworks-check"
           javac --release 11 -d "$RUNNER_TEMP/underworks-check" app/src/main/java/com/example/engine/DistrictPlan.java app/src/main/java/com/example/engine/DistrictNavigator.java app/src/main/java/com/example/engine/GenesisCollision.java tools/UnderworksCheck.java
           java -cp "$RUNNER_TEMP/underworks-check" UnderworksCheck
+      - name: Verify Nursery bridges and living architecture
+        run: |
+          mkdir -p "$RUNNER_TEMP/nursery-check"
+          javac --release 11 -d "$RUNNER_TEMP/nursery-check" app/src/main/java/com/example/engine/DistrictPlan.java app/src/main/java/com/example/engine/DistrictNavigator.java app/src/main/java/com/example/engine/GenesisCollision.java app/src/main/java/com/example/engine/Reconstitution.java app/src/main/java/com/example/engine/NurseryGrowth.java tools/NurseryCheck.java
+          java -cp "$RUNNER_TEMP/nursery-check" NurseryCheck
       - uses: gradle/actions/setup-gradle@v4
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
@@ -100,7 +105,7 @@ jobs:
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: Nano-punk-v0.7.0-underworks-debug
+          name: Nano-punk-v0.8.0-germination-debug
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
       - name: Restore Robolectric SDK download cache

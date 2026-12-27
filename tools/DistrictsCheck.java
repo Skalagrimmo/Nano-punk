@@ -60,7 +60,7 @@ public final class DistrictsCheck {
             steps+=path(f,x,z,id);
             if(id.startsWith("source_"))sources++;else logs++;
         }
-        require(sources==7&&logs==24,"expected seven source identities and twenty-four authored logs, actual "+sources+"/"+logs);
+        require(sources==7&&logs==28,"expected seven source identities and twenty-eight authored logs, actual "+sources+"/"+logs);
         pass("all "+sources+" sources and "+logs+" logs reachable on actual A* topology");
 
         Pattern lift=Pattern.compile("GenesisLift\\(\"([^\"]+)\",(\\d+),(\\d+),(-?[0-9.]+)f,(-?[0-9.]+)f\\)");
@@ -82,8 +82,8 @@ public final class DistrictsCheck {
             }
             connectors++;
         }
-        require(connectors==11,"eleven physical ramps/stairs");
-        pass("eleven continuous ramp/stair connectors have unobstructed shafts and valid deck landings");
+        require(connectors==13,"thirteen physical ramps/stairs");
+        pass("thirteen continuous ramp/stair connectors have unobstructed shafts and valid deck landings");
 
         path(0,76,-14,"foundry kiln");path(2,14,78,"nursery canopy");
         int[] repeated=NAV[0].route(76,-14,-14,62);

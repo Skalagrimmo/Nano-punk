@@ -97,9 +97,17 @@ object GenesisLayout {
         GenesisRecord("log_nursery_roots","Seed inventory",0,-14f,66f,
             "We kept no bodies, only potential. Without a stable lattice the embryos cannot retain shape."),
         GenesisRecord("log_nursery_membrane","Membrane research note",1,-12f,58f,
-            "The lower gallery studies the precursor cells. The east stair and canopy lift lead to the upper lattice. Keep away from the unsupported atrium."),
+            "The lower gallery studies the precursor cells. The membrane bridge links the two wings. The east stair, western incline and canopy lift lead to the upper lattice. The rest of the atrium remains open."),
         GenesisRecord("log_nursery_canopy","Canopy keeper",2,-13f,76f,
-            "The nanoplague does not know why it builds. We do. Restore the canopy, and let the first living patterns decide what comes next.")
+            "The nanoplague does not know why it builds. We do. Restore the canopy, and let the first living patterns decide what comes next."),
+        GenesisRecord("log_nursery_incubator","Incubation ledger",0,21f,83f,
+            "The new tissue was not printed. It was allowed to grow. The eastern stair connects the incubation chambers to the membrane gallery."),
+        GenesisRecord("log_nursery_membrane_bridge","Membrane bridge",1,-3f,60f,
+            "The bridge holds a dormant vascular pattern. First restore its matrix; then return the carrier. The tissue will extend along its support ribs without closing the passage."),
+        GenesisRecord("log_nursery_pollination","Pollination walk",2,0f,70f,
+            "Above the open atrium we built a place for exchange, not duplication. A living structure can respond differently to the same signal."),
+        GenesisRecord("log_nursery_west_canopy","Growth protocol",2,-11f,78f,
+            "Root and canopy rebuild the local matrix. The Crown link supplies its carrier. When both district links return, the mature crowns unfold. We did not give them a final shape.")
     )
     val lifts = listOf(
         GenesisLift("lift_west_up",0,1,-18f,7f), GenesisLift("lift_west_down",1,0,-18f,7f),
@@ -371,18 +379,15 @@ object GenesisLayout {
         }
         // Compact native material life: different branching profiles on each district.
         for((f,x,z) in listOf(Triple(0,-24f,9f),Triple(1,-16f,12f),Triple(2,5f,20f),
-            Triple(0,54f,-10f),Triple(1,88f,17f),Triple(0,84f,-19f),
-            Triple(0,-14f,68f),Triple(0,14f,74f),Triple(0,0f,84f),
-            Triple(1,-14f,76f),Triple(2,16f,66f),Triple(2,-13f,78f))) {
+            Triple(0,54f,-10f),Triple(1,88f,17f),Triple(0,84f,-19f))) {
             if(isBlocked(x,z,f)) continue
             val y=DistrictPlan.height(f)
-            val nursery=districtAt(x,z).id==2
-            val h=if(nursery) 3.2f else 1.6f
+            val h=1.6f
             line(x,y,z,x,y+h,z,4)
             for(i in 0..3) {
                 val a=i*1.5707963f
-                val dx=kotlin.math.cos(a)*(if(nursery) 1.5f else 0.7f)
-                val dz=kotlin.math.sin(a)*(if(nursery) 1.5f else 0.7f)
+                val dx=kotlin.math.cos(a)*0.7f
+                val dz=kotlin.math.sin(a)*0.7f
                 line(x,y+h*0.4f,z,x+dx,y+h*0.72f,z+dz,4)
                 line(x+dx,y+h*0.72f,z+dz,x+dx*0.7f,y+h,z+dz*0.7f,4)
             }

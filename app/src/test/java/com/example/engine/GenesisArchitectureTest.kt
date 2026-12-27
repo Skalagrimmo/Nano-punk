@@ -12,7 +12,7 @@ import kotlin.math.abs
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[28])
 class GenesisArchitectureTest {
-    @Test fun allElevenConnectorsClimbAndDescendContinuouslyWithoutLifts() {
+    @Test fun allThirteenConnectorsClimbAndDescendContinuouslyWithoutLifts() {
         for(c in GenesisTraversal.connectors) {
             val engine=GameEngine(true)
             val start=c.point(-0.5f)
@@ -119,7 +119,7 @@ class GenesisArchitectureTest {
         val engine=GameEngine(true)
         assertTrue(engine.structuralLighting)
         val strips=LatticeGuide.strips()
-        assertEquals(140,strips.size)
+        assertEquals(166,strips.size)
         assertEquals(strips.size,engine.level.lines.count { LatticeGuide.added(it.colorType) })
         assertTrue(engine.level.lines.any { it.colorType==LatticeGuide.GUARD })
         assertTrue(engine.level.lines.any { it.colorType==LatticeGuide.TREAD })

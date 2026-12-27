@@ -34,12 +34,16 @@ public final class DistrictPlan {
             // East mezzanine skybridge/Foundry gantries.
             {26,5,46,11},{46,-16,58,18},{58,4,88,12},{80,-18,92,20},
             // North service causeway and the two sides of a nursery atrium.
-            {-3,28,3,48},{-21,48,-7,82},{7,48,21,82},{-7,48,7,54},{-7,76,7,82}
+            {-3,28,3,48},{-21,48,-7,82},{7,48,21,82},{-7,48,7,54},{-7,76,7,82},
+            // Nursery membrane bridge; the central atrium remains open.
+            {-7,58,7,62}
         },
         {
             {-10,15,10,30},{-18,20,-8,26},{8,20,18,26},
             // Crown-to-Nursery canopy aqueduct, elevated greenhouses.
             {-4,30,4,46},{-12,46,12,54},{-20,52,-6,84},{6,52,20,84},{-6,74,6,82},
+            // High pollination walk. A separate crossing above the atrium.
+            {-6,68,6,72},
             // Foundry high observation ring. Central furnace atrium is open.
             {50,-16,60,18},{80,-16,92,18},{60,-16,80,-10},{60,10,80,18}
         },
@@ -126,7 +130,9 @@ public final class DistrictPlan {
         new ConnectorSpec("foundry_b1_east","East underworks incline",BASEMENT,0,84f,-20f,84f,-4f,1.3f,false),
         new ConnectorSpec("foundry_east_stair","Kiln bypass stair",0,1,87f,-4f,87f,13f,1.3f,true),
         new ConnectorSpec("foundry_gallery_west","Western observation stair",1,2,56f,-5f,56f,10f,1.4f,true),
-        new ConnectorSpec("foundry_gallery_east","Eastern observation stair",1,2,90.5f,-15f,90.5f,2f,1.25f,true)
+        new ConnectorSpec("foundry_gallery_east","Eastern observation stair",1,2,90.5f,-15f,90.5f,2f,1.25f,true),
+        new ConnectorSpec("nursery_east_stair","East incubation stair",0,1,10.5f,55f,10.5f,71f,1.25f,true),
+        new ConnectorSpec("nursery_west_canopy","West canopy incline",1,2,-10.5f,59f,-10.5f,76f,1.35f,false)
     };
     public static ConnectorSpec[] connectors(){return CONNECTORS.clone();}
     /** Subtract rectangle interiors; shared edges remain closed landing seams.

@@ -137,6 +137,27 @@ class GenesisWorldTest {
         assertTrue("Unsupported bridge edge blocks movement",engine.camera.z<=4.76f)
     }
 
+    @Test fun nurseryGrowthFollowsSettledSourcesAndReopensAtSameStage() {
+        val world=GenesisWorld()
+        fun growth(w:GenesisWorld)=NurseryGrowth.progress(w.network.structure(2),w.network.power(2),w.network.life(2))
+        fun settle(){ repeat(800) { world.tick(.016f) } }
+        assertEquals(0f,growth(world),.0001f)
+        world.activate("source_root");world.activate("source_canopy");settle()
+        assertEquals(.36f,growth(world),.0001f)
+        world.activate("source_crown");settle()
+        assertEquals(.65f,growth(world),.0001f)
+        for(source in GenesisLayout.sources)world.activate(source.id)
+        settle()
+        assertEquals(1f,growth(world),.0001f)
+        assertEquals(growth(world),growth(GenesisWorld(world.progress())),.0001f)
+        val engine=GameEngine(true)
+        val log=moveTo(engine,"log_nursery_pollination")
+        assertEquals(2,engine.currentFloorIndex)
+        assertEquals(log.id,engine.getTargetEntityInRange()?.id)
+        assertTrue(engine.interactWithTarget())
+        assertTrue(log.id in engine.genesis!!.journal)
+    }
+
     @Test fun belowGroundArchiveRespectsElevationAndSurvivesRestart() {
         val engine=GameEngine(true)
         val terminal=moveTo(engine,"log_foundry_coolant")

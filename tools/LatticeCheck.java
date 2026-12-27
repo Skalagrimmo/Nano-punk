@@ -14,10 +14,10 @@ public final class LatticeCheck {
     static float brightness(int c){return lum(c)*(c>>>24)/255f;}
     static int diff(int a,int b){return Math.max(Math.abs(((a>>16)&255)-((b>>16)&255)),Math.max(Math.abs(((a>>8)&255)-((b>>8)&255)),Math.abs((a&255)-(b&255))));}
     public static void main(String[] args){
-        int[] groups=new int[9+DistrictPlan.connectors().length*2];
+        int[] groups=new int[11+DistrictPlan.connectors().length*2];
         for(var s:LatticeGuide.strips()){
             groups[s.group]++;
-            req(s.role==(s.group<9?LatticeGuide.TRACK:LatticeGuide.THRESHOLD),"wrong lane role");
+            req(s.role==(s.group<11?LatticeGuide.TRACK:LatticeGuide.THRESHOLD),"wrong lane role");
             req(Math.abs(s.y-DistrictPlan.height(s.floor)-LatticeGuide.LIFT)<.00001f,"floating marking");
             for(int i=0;i<=20;i++){
                 float t=i/20f;
@@ -25,10 +25,10 @@ public final class LatticeCheck {
             }
             req(!DistrictPlan.sweptWallBlocked(s.x,s.z,s.xx,s.zz,DistrictPlan.height(s.floor),DistrictPlan.height(s.floor),.10f,.05f),"marking crosses wall");
         }
-        for(int i=0;i<9;i++)req(groups[i]>=4,"unmarked physical bridge "+i);
-        for(int i=9;i<groups.length;i++)req(groups[i]==1,"landing unmarked "+i);
-        req(LatticeGuide.strips().size()==140,"guide geometry budget");
-        pass(LatticeGuide.strips().size()+" inlaid marks on nine actual routes and twenty-two connector mouths");
+        for(int i=0;i<11;i++)req(groups[i]>=4,"unmarked physical bridge "+i);
+        for(int i=11;i<groups.length;i++)req(groups[i]==1,"landing unmarked "+i);
+        req(LatticeGuide.strips().size()==166,"guide geometry budget");
+        pass(LatticeGuide.strips().size()+" inlaid marks on eleven actual routes and twenty-six connector mouths");
 
         float on=LatticeGuide.influence(33f,1.05f,0);
         req(on>.9f,"weak local response");
@@ -46,7 +46,7 @@ public final class LatticeCheck {
             req(p.kind==SurfacePlan.BASE,"walkable-looking stair shell");
             bases++;
         }
-        req(treads==185&&risers==168&&bases==367,"connector surface topology changed "+treads+"/"+risers+"/"+bases);
+        req(treads==214&&risers==192&&bases==425,"connector surface topology changed "+treads+"/"+risers+"/"+bases);
         for(int state=0;state<2;state++)for(int d=0;d<3;d++){
             float e=d==1?1:0,n=d==2?1:0;
             int top=LatticeLighting.face(SurfacePlan.RAMP,LatticeLighting.orderedFace(SurfacePlan.RAMP,e,n),state,0,.1f,0,3);

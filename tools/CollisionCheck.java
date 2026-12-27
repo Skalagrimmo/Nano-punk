@@ -96,7 +96,7 @@ public final class CollisionCheck {
             for(float d=.25f;d<c.length;d+=.25f)
                 req(DistrictPlan.connectorBaseBlocked(x(c,d,0),z(c,d,0),c.lower,.25f),"base interior passable");
         }
-        pass(faces+" real side/rear material panels share solid bases; all eleven mouths open");
+        pass(faces+" real side/rear material panels share solid bases; all thirteen mouths open");
         System.out.println("Collision checks: "+passed+"/5 PASS");
     }
 }

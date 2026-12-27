@@ -51,7 +51,9 @@ public final class LatticeGuide {
         bridge(out,6,DistrictPlan.BASEMENT,60,12,78,12);
         bridge(out,7,2,60,-13,80,-13);
         bridge(out,8,2,60,14,80,14);
-        int group=9;
+        bridge(out,9,1,-7,60,7,60);
+        bridge(out,10,2,-6,70,6,70);
+        int group=11;
         for(var c:DistrictPlan.connectors()){
             for(int end=0;end<=1;end++){
                 int f=end==0?c.lower:c.upper;
