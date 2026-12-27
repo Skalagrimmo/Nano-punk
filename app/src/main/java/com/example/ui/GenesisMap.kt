@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.engine.DistrictPlan
 import com.example.engine.GameEngine
 import com.example.engine.GenesisLayout
 import com.example.engine.GenesisTraversal
@@ -38,15 +39,17 @@ fun GenesisMap(engine: GameEngine, modifier: Modifier = Modifier) {
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
             ControlButton("WORLD",if(region==-1) CyberGreen else CyberCyan,Modifier.weight(1f)) { region=-1 }
             for(d in GenesisLayout.districts)
-                ControlButton(d.name.uppercase(),if(region==d.id) CyberGreen else CyberCyan,Modifier.weight(1f)) { region=d.id }
+                ControlButton(d.name.uppercase(),if(region==d.id) CyberGreen else CyberCyan,Modifier.weight(1f)) { region=d.id; if(deckIndex==DistrictPlan.BASEMENT && region!=1) deckIndex=0 }
         }
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
-            for(i in 0..2) ControlButton("F$i",if(i==deckIndex) CyberGreen else CyberCyan,Modifier.weight(1f)) { deckIndex=i }
+            for(i in listOf(DistrictPlan.BASEMENT,0,1,2)) ControlButton(DistrictPlan.label(i),if(i==deckIndex) CyberGreen else CyberCyan,Modifier.weight(1f)) {
+                deckIndex=i; if(i==DistrictPlan.BASEMENT && region!=1) region=1
+            }
         }
         val restoration=if(region==-1) GenesisLayout.districts.joinToString(" · ") { "${it.name}: ${world.network.stage(it.id)}" }
             else world.network.stage(region)
         Text(restoration,color=CyberGreen,fontSize=11.sp,maxLines=2)
-        if(region==1 && deckIndex==2) Text("Foundry has two decks. F2 connects Genesis and Nursery.",color=Color.LightGray,fontSize=11.sp)
+        if(region==1 && deckIndex==DistrictPlan.BASEMENT) Text("Underworks · two access shafts",color=Color.LightGray,fontSize=11.sp)
         Canvas(Modifier.weight(1f).fillMaxWidth().background(Color.Black)) {
             val margin=if(region==-1) 5f else 8f
             val selected=GenesisLayout.districts.firstOrNull { it.id==region }?.bounds

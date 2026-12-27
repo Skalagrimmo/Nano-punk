@@ -77,11 +77,21 @@ object GenesisLayout {
         GenesisRecord("log_north_gateway","Nursery route marker",0,0f,30f,
             "NURSERY lies north. Ground causeway, maintenance bridge and Crown canopy aqueduct all reach the same district. Avoid the gaps between platforms."),
         GenesisRecord("log_foundry_intake","Foundry intake warning",0,46f,-4f,
-            "The production orders became recursive. The kiln chamber is deeper inside the east complex; service doors remain open. A ramp rises from the western bay."),
+            "The production orders became recursive. The kiln chamber is deeper inside the east complex; service doors remain open. A ramp rises from the western bay. The underworks have entries at opposite ends of the plant."),
         GenesisRecord("log_kiln","Final production order",0,74f,-10f,
             "We ordered abundance. The machine interpreted every empty surface as an unfinished task. It began to consume the city."),
         GenesisRecord("log_foundry_relay","Gantry operator",1,64f,8f,
-            "The relay is at the far end of the eastern gantry. The lift in the western bay descends to the ground route. The pulse buys time, not victory."),
+            "The relay is at the far end of the eastern gantry. The lift in the western bay descends to the ground route. Two stairways lead to the observation ring above. The pulse buys time, not victory."),
+        GenesisRecord("log_foundry_underworks","Underworks dispatch",DistrictPlan.BASEMENT,56f,14f,
+            "Two service entrances, north-west and south-east. The return channels circle the sealed reactors below the production floor."),
+        GenesisRecord("log_foundry_coolant","Coolant recursion",DistrictPlan.BASEMENT,69f,-4f,
+            "The coolant stopped carrying heat. It began carrying instructions. We isolated the return channels, but the lattice had already crossed the valves."),
+        GenesisRecord("log_foundry_shutdown","Manual shutdown",DistrictPlan.BASEMENT,86f,-21f,
+            "Shutdown refused: the system classified the absence of production as a defect. We pulled the carrier instead."),
+        GenesisRecord("log_foundry_observatory","Observation ring",2,53f,14f,
+            "From here we could inspect both production halls. The ring still has two stairways; the central void is not a crossing."),
+        GenesisRecord("log_foundry_operator","Last operator",2,88f,-12f,
+            "We measured perfect replication, then watched the world become a single process. A living pattern must be allowed to stop."),
         GenesisRecord("log_nursery_gate","Living archive",0,0f,46f,
             "Root matrices in the western greenhouse were insulated from the production network. The atrium leads to two wings; look for the stair and lift."),
         GenesisRecord("log_nursery_roots","Seed inventory",0,-14f,66f,
@@ -138,7 +148,7 @@ object GenesisLayout {
         fun line(x: Float,y: Float,z: Float, xx: Float,yy: Float,zz: Float,c: Int=0) =
             segment(Vector3D(x,y,z),Vector3D(xx,yy,zz),c)
         for ((floor, decks) in platforms.withIndex()) {
-            val y=floor*6f
+            val y=DistrictPlan.height(floor)
             for (deck in decks) {
                 with(deck) {
                     // Grid cells and perimeter; upper walkways have visible rails and piers.
@@ -148,7 +158,7 @@ object GenesisLayout {
                     for (z in (ceil(z1/4f).toInt()*4)..z2.toInt() step 4) if(z.toFloat()<=z2) line(x1,y,z.toFloat(),x2,y,z.toFloat())
                     line(x1,y,z1,x2,y,z1); line(x2,y,z1,x2,y,z2)
                     line(x2,y,z2,x1,y,z2); line(x1,y,z2,x1,y,z1)
-                    if (floor > 0) {
+                    if (floor != DistrictPlan.BASEMENT) {
                         // Rails only where the neighboring position has no supporting deck.
                         fun rail(x: Float,z: Float,xx: Float,zz: Float,nx: Float,nz: Float) {
                             // Fine boundary classification, merged contiguous runs.
@@ -177,7 +187,8 @@ object GenesisLayout {
                                       (c.upper==floor && kotlin.math.abs(at-c.length)<0.15f)) &&
                                     kotlin.math.abs(c.lateral(mx,mz))<=c.halfWidth+0.12f
                                 }
-                                val edge=!connectorOpening && !DistrictPlan.supported(mx+nx,mz+nz,floor)
+                                val edge=!connectorOpening && !DistrictPlan.supported(mx+nx,mz+nz,floor) &&
+                                    (floor!=0 || DistrictPlan.shaftInterior(mx+nx,mz+nz,floor))
                                 if(edge && start<0)start=i
                                 if(!edge && start>=0)finish(i)
                             }
@@ -191,23 +202,23 @@ object GenesisLayout {
         }
         // Structural piers belong to original decks, not every sub-rectangle
         // created by clipping a shaft or removing coplanar overlap.
-        for(floor in 1 until DistrictPlan.FLOORS) for(deck in DistrictPlan.originalDecks(floor)) {
+        for(floor in 1 until DistrictPlan.BASEMENT) for(deck in DistrictPlan.originalDecks(floor)) {
             for(x in listOf(deck[0],deck[2])) for(z in listOf(deck[1],deck[3])) {
                 if(GenesisTraversal.connectors.none { c ->
-                    c.lower<floor && c.along(x,z) in -0.2f..(c.length+0.2f) &&
+                    DistrictPlan.height(c.lower)<DistrictPlan.height(floor) && c.along(x,z) in -0.2f..(c.length+0.2f) &&
                         kotlin.math.abs(c.lateral(x,z))<=c.halfWidth+0.2f
-                }) line(x,0f,z,x,floor*6f,z,3)
+                }) line(x,0f,z,x,DistrictPlan.height(floor),z,3)
             }
         }
         for (wall in walls) with(wall) {
-            val y=floor*6f
-            line(x1,y,z1,x2,y,z2,LatticeGuide.OUTLINE); line(x1,y+4f,z1,x2,y+4f,z2,LatticeGuide.OUTLINE)
+            val y=DistrictPlan.height(floor); val h=DistrictPlan.wallHeight(floor)
+            line(x1,y,z1,x2,y,z2,LatticeGuide.OUTLINE); line(x1,y+h,z1,x2,y+h,z2,LatticeGuide.OUTLINE)
             val n=ceil(sqrt((x2-x1)*(x2-x1)+(z2-z1)*(z2-z1))/3f).toInt().coerceAtLeast(1)
             for (i in 0..n) {
                 val t=i.toFloat()/n; val x=x1+(x2-x1)*t; val z=z1+(z2-z1)*t
-                line(x,y,z,x,y+4f,z,3)
+                line(x,y,z,x,y+h,z,3)
                 if(i<n) {
-                    val u=(i+1f)/n; line(x,y,z,x1+(x2-x1)*u,y+4f,z1+(z2-z1)*u,3)
+                    val u=(i+1f)/n; line(x,y,z,x1+(x2-x1)*u,y+h,z1+(z2-z1)*u,3)
                 }
             }
         }
@@ -240,7 +251,7 @@ object GenesisLayout {
         // The upper edges are already the tread/ramp outline; do not double
         // every tread into a new set of wire draw calls.
         for(c in GenesisTraversal.connectors) {
-            val y=c.lower*6f
+            val y=DistrictPlan.height(c.lower)
             val n=if(c.stairs) 24 else ceil(c.length/1.4f).toInt()
             for(side in listOf(-c.halfWidth,c.halfWidth)) {
                 segment(c.point(0f,side,y),c.point(c.length,side,y),3)
@@ -274,6 +285,11 @@ object GenesisLayout {
             line(xf,9f,-18f,xf,10.5f,-12f,3)
             line(xf,10.5f,-12f,xf,9f,-7f,3)
             line(xf,9f,-7f,xf,0f,-4f,3)
+        }
+        // Underworks: restrained overhead conduits on the two return tunnels.
+        for(z in listOf(-20f,13.5f)) {
+            for(dz in listOf(-0.45f,0.45f)) line(61f,-2.6f,z+dz,77f,-2.6f,z+dz,6)
+            for(x in 62..76 step 4) line(x.toFloat(),-2.6f,z-0.45f,x.toFloat(),-2.6f,z+0.45f,3)
         }
         // Nursery: tall translucent greenhouse arches and branching upper ribs.
         for(z in 50..86 step 6) {
@@ -314,15 +330,15 @@ object GenesisLayout {
         // Dotted inlaid tracks are on the deck, not floating objective arrows.
         // Their physical validity is also covered by standalone topology tests.
         for(s in LatticeGuide.strips()) line(s.x,s.y,s.z,s.xx,s.y,s.zz,s.role)
-        for(l in allLifts.filter { it.floor<it.destination }) {
+        for(l in allLifts.filter { DistrictPlan.height(it.floor)<DistrictPlan.height(it.destination) }) {
             val material=if(memoryDistrict(l.id)!=null) 5 else 3
-            val y0=l.floor*6f; val y1=l.destination*6f
+            val y0=DistrictPlan.height(l.floor); val y1=DistrictPlan.height(l.destination)
             for(dx in listOf(-1.3f,1.3f)) for(dz in listOf(-1.3f,1.3f)) {
                 line(l.x+dx,y0,l.z+dz,l.x+dx,y1+3f,l.z+dz,material)
             }
         }
         for (s in sources) {
-            val y=s.floor*6f
+            val y=DistrictPlan.height(s.floor)
             level.entities.add(GameEntity(s.id,EntityType.TERMINAL,Vector3D(s.x,y+0.9f,s.z),2.4f,name=s.name,value=s.text))
             // Source tower: unmistakable architectural landmark, not floating objective text.
             for (dx in listOf(-1.6f,1.6f)) for (dz in listOf(-1.6f,1.6f))
@@ -342,9 +358,9 @@ object GenesisLayout {
         }
         for (r in allRecords) {
             val memory=memoryDistrict(r.id)!=null
-            level.entities.add(GameEntity(r.id,EntityType.TERMINAL,Vector3D(r.x,r.floor*6f+0.8f,r.z),2.2f,active=!memory,name=r.title,value=r.text))
+            level.entities.add(GameEntity(r.id,EntityType.TERMINAL,Vector3D(r.x,DistrictPlan.height(r.floor)+0.8f,r.z),2.2f,active=!memory,name=r.title,value=r.text))
             if(memory) {
-                val y=r.floor*6f
+                val y=DistrictPlan.height(r.floor)
                 // Reconstructed archive alcove: an architectural outline, not a solid obstacle.
                 for(dx in listOf(-1.2f,1.2f)) {
                     line(r.x+dx,y,r.z+1.1f,r.x+dx,y+2.7f,r.z+1.1f,5)
@@ -359,7 +375,7 @@ object GenesisLayout {
             Triple(0,-14f,68f),Triple(0,14f,74f),Triple(0,0f,84f),
             Triple(1,-14f,76f),Triple(2,16f,66f),Triple(2,-13f,78f))) {
             if(isBlocked(x,z,f)) continue
-            val y=f*6f
+            val y=DistrictPlan.height(f)
             val nursery=districtAt(x,z).id==2
             val h=if(nursery) 3.2f else 1.6f
             line(x,y,z,x,y+h,z,4)
@@ -374,15 +390,15 @@ object GenesisLayout {
         for (l in allLifts) {
             val memory=memoryDistrict(l.id)!=null
             val material=if(memory) 5 else 3
-            val y=l.floor*6f
-            level.entities.add(GameEntity(l.id,EntityType.ELEVATOR,Vector3D(l.x,y,l.z),2.2f,active=!memory,name=if(memory) "Memory lift to F${l.destination}" else "Lift to F${l.destination}"))
+            val y=DistrictPlan.height(l.floor)
+            level.entities.add(GameEntity(l.id,EntityType.ELEVATOR,Vector3D(l.x,y,l.z),2.2f,active=!memory,name=if(memory) "Memory lift to ${DistrictPlan.label(l.destination)}" else "Lift to ${DistrictPlan.label(l.destination)}"))
             for (dx in listOf(-1.2f,1.2f)) for (dz in listOf(-1.2f,1.2f))
                 line(l.x+dx,y,l.z+dz,l.x+dx,y+3f,l.z+dz,material)
             line(l.x-1.2f,y+3f,l.z-1.2f,l.x+1.2f,y+3f,l.z+1.2f,material)
         }
         listOf(Triple(0,24f,24f),Triple(1,16f,2f),Triple(2,4f,18f),
             Triple(0,66f,-18f),Triple(1,78f,8f),Triple(0,16f,58f),Triple(2,-14f,60f)).forEachIndexed { i,(floor,x,z) ->
-            level.entities.add(GameEntity("genesis_drone_$i",EntityType.DRONE,Vector3D(x,floor*6f+1.5f,z),range=2.5f,name="${Morphogenesis.formName(i)} sentinel",morphVariant=i%3))
+            level.entities.add(GameEntity("genesis_drone_$i",EntityType.DRONE,Vector3D(x,DistrictPlan.height(floor)+1.5f,z),range=2.5f,name="${Morphogenesis.formName(i)} sentinel",morphVariant=i%3))
         }
         level.entities.add(GameEntity("genesis_core",EntityType.UPGRADE,Vector3D(12f,1f,-24f),1.5f,name="Neural reserve"))
         level.entities.add(GameEntity("foundry_core",EntityType.UPGRADE,Vector3D(56f,1f,-20f),1.5f,name="Foundry reserve"))

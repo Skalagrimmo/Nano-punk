@@ -6,7 +6,7 @@ import kotlin.math.sin
 class DijkstraPathfinder(private val level: ProceduralLevel, private val floorY: Float) {
     // Keep the verified legacy Recovery grid; Genesis delegates its expanded
     // rectangular topology to a separately tested A* navigator.
-    private val districtNavigator=if(level.genesisMode) DistrictNavigator((floorY/6f).toInt()) else null
+    private val districtNavigator=if(level.genesisMode) DistrictNavigator(DistrictPlan.floorAtHeight(floorY)) else null
     private val bound = if(level.genesisMode) 0f else level.gridBound
     private val size = if(level.genesisMode) 0 else (bound * 2).toInt() + 1
     private val isWalkable = Array(size) { BooleanArray(size) }

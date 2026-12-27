@@ -10,11 +10,12 @@ public final class DistrictsCheck {
     private static int passed;
     private static void require(boolean value,String label){if(!value)throw new AssertionError(label);}
     private static void pass(String label){passed++;System.out.println("PASS "+label);}
-    private static final DistrictNavigator[] NAV=new DistrictNavigator[3];
-    private static final int[][] START={{0,-28},{0,6},{0,22}};
+    private static final DistrictNavigator[] NAV=new DistrictNavigator[DistrictPlan.FLOORS];
+    private static final int[][] START={{0,-28},{0,6},{0,22},{54,13}};
     private static int path(int f,int x,int z,String label){
         require(!DistrictPlan.blocked(x,z,f,0.25f),"blocked authored point "+label+" "+f+" "+x+","+z);
-        int[] route=NAV[f].route(START[f][0],START[f][1],x,z);
+        int[] start=f==2&&x>=40?new int[]{56,12}:START[f];
+        int[] route=NAV[f].route(start[0],start[1],x,z);
         require(route.length>=2,"unreachable "+label+" "+f+" "+x+","+z);
         require(route[route.length-2]==x && route[route.length-1]==z,"route ends at wrong coordinate "+label);
         for(int i=0;i<route.length;i+=2) {
@@ -33,13 +34,13 @@ public final class DistrictsCheck {
     }
 
     public static void main(String[] args)throws Exception {
-        for(int f=0;f<3;f++)NAV[f]=new DistrictNavigator(f);
+        for(int f=0;f<DistrictPlan.FLOORS;f++)NAV[f]=new DistrictNavigator(f);
         require(DistrictPlan.district(0,0)==0&&DistrictPlan.district(50,0)==1&&DistrictPlan.district(0,50)==2,"district classification");
         long area=0;
         for(int x=DistrictPlan.MIN;x<DistrictPlan.MAX;x++)for(int z=DistrictPlan.MIN;z<DistrictPlan.MAX;z++)
             if(DistrictPlan.supported(x+0.5f,z+0.5f,0))area++;
-        require(area==10528,"ground footprint " + area);
-        pass("three physical districts, "+area+" m² connected ground footprint, 2.57x Genesis");
+        require(area==10464,"ground footprint " + area);
+        pass("three physical districts, "+area+" m² connected ground footprint after cutting the new shafts");
 
         for(int x=28;x<=44;x++)require(!DistrictPlan.blocked(x,0,0,0.25f),"east ground causeway "+x);
         for(int z=28;z<=44;z++)require(!DistrictPlan.blocked(0,z,0,0.25f),"north ground causeway "+z);
@@ -51,15 +52,15 @@ public final class DistrictsCheck {
         pass("five seamless ground and upper links, unsupported chasm edges blocked");
 
         String layout=Files.readString(Path.of("app/src/main/java/com/example/engine/GenesisWorld.kt"));
-        Pattern src=Pattern.compile("Genesis(?:Source|Record)\\(\"([^\"]+)\",\"[^\"]+\",(\\d+),(-?[0-9.]+)f,(-?[0-9.]+)f,");
+        Pattern src=Pattern.compile("Genesis(?:Source|Record)\\(\"([^\"]+)\",\"[^\"]+\",(\\d+|DistrictPlan\\.BASEMENT),(-?[0-9.]+)f,(-?[0-9.]+)f,");
         Matcher m=src.matcher(layout);
         int sources=0,logs=0,steps=0;
         while(m.find()){
-            String id=m.group(1);int f=Integer.parseInt(m.group(2)),x=Math.round(Float.parseFloat(m.group(3))),z=Math.round(Float.parseFloat(m.group(4)));
+            String id=m.group(1);int f=m.group(2).equals("DistrictPlan.BASEMENT")?DistrictPlan.BASEMENT:Integer.parseInt(m.group(2)),x=Math.round(Float.parseFloat(m.group(3))),z=Math.round(Float.parseFloat(m.group(4)));
             steps+=path(f,x,z,id);
             if(id.startsWith("source_"))sources++;else logs++;
         }
-        require(sources==7&&logs==19,"expected seven source identities and nineteen authored logs, actual "+sources+"/"+logs);
+        require(sources==7&&logs==24,"expected seven source identities and twenty-four authored logs, actual "+sources+"/"+logs);
         pass("all "+sources+" sources and "+logs+" logs reachable on actual A* topology");
 
         Pattern lift=Pattern.compile("GenesisLift\\(\"([^\"]+)\",(\\d+),(\\d+),(-?[0-9.]+)f,(-?[0-9.]+)f\\)");
@@ -81,8 +82,8 @@ public final class DistrictsCheck {
             }
             connectors++;
         }
-        require(connectors==6,"six physical ramps/stairs");
-        pass("six continuous ramp/stair connectors have unobstructed shafts and valid deck landings");
+        require(connectors==11,"eleven physical ramps/stairs");
+        pass("eleven continuous ramp/stair connectors have unobstructed shafts and valid deck landings");
 
         path(0,76,-14,"foundry kiln");path(2,14,78,"nursery canopy");
         int[] repeated=NAV[0].route(76,-14,-14,62);

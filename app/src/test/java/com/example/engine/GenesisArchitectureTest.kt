@@ -12,13 +12,13 @@ import kotlin.math.abs
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[28])
 class GenesisArchitectureTest {
-    @Test fun allSixConnectorsClimbAndDescendContinuouslyWithoutLifts() {
+    @Test fun allElevenConnectorsClimbAndDescendContinuouslyWithoutLifts() {
         for(c in GenesisTraversal.connectors) {
             val engine=GameEngine(true)
             val start=c.point(-0.5f)
             engine.currentFloorIndex=c.lower
             engine.camera.x=start.x; engine.camera.z=start.z
-            engine.camera.y=c.lower*6f+1.2f
+            engine.camera.y=DistrictPlan.height(c.lower)+1.2f
             engine.camera.yaw=atan2(c.ux,c.uz)
             assertFalse(GenesisLayout.isBlocked(start.x,start.z,c.lower))
             assertTrue(DistrictPlan.supported(c.x1,c.z1,c.upper))
@@ -33,7 +33,7 @@ class GenesisArchitectureTest {
                 engine.movePlayer(1f,0f)
                 val y=engine.camera.y
                 assertTrue("Camera elevation jumped on ${c.id}",abs(y-previous)<0.20f)
-                if(y>c.lower*6f+1.5f && y<c.upper*6f+0.9f) {
+                if(y>DistrictPlan.height(c.lower)+1.5f && y<DistrictPlan.height(c.upper)+0.9f) {
                     observedIntermediate=true
                     assertNotNull(engine.activeConnectorId)
                     assertNull("No interacting through intermediate floors",engine.getTargetEntityInRange())
@@ -42,11 +42,11 @@ class GenesisArchitectureTest {
             }
             assertTrue("Never entered ${c.id}",observedIntermediate)
             assertEquals(c.upper,engine.currentFloorIndex)
-            assertEquals(c.upper*6f+1.2f,engine.camera.y,0.001f)
+            assertEquals(DistrictPlan.height(c.upper)+1.2f,engine.camera.y,0.001f)
             assertNull(engine.activeConnectorId)
             repeat(steps+2) { engine.movePlayer(-1f,0f) }
             assertEquals(c.lower,engine.currentFloorIndex)
-            assertEquals(c.lower*6f+1.2f,engine.camera.y,0.001f)
+            assertEquals(DistrictPlan.height(c.lower)+1.2f,engine.camera.y,0.001f)
             assertNull(engine.activeConnectorId)
         }
     }
@@ -58,11 +58,11 @@ class GenesisArchitectureTest {
             assertTrue(GenesisLayout.isBlocked(lip.x,lip.z,c.upper))
             val descent=GenesisTraversal.step(c.upper,null,start.x,start.z,lip.x,lip.z)
             assertEquals(c.id,descent?.connector)
-            assertEquals(c.upper*6f,descent!!.height,0.001f)
+            assertEquals(DistrictPlan.height(c.upper),descent!!.height,0.001f)
             val below=c.point(c.length-0.2f)
             val slope=GenesisTraversal.step(c.upper,c.id,lip.x,lip.z,below.x,below.z)
             assertNotNull(slope)
-            assertTrue(slope!!.height<c.upper*6f)
+            assertTrue(slope!!.height<DistrictPlan.height(c.upper))
             val top=GenesisTraversal.step(c.upper,c.id,below.x,below.z,lip.x,lip.z)
             assertEquals(c.id,top?.connector)
             val exit=GenesisTraversal.step(c.upper,c.id,lip.x,lip.z,start.x,start.z)
@@ -119,7 +119,7 @@ class GenesisArchitectureTest {
         val engine=GameEngine(true)
         assertTrue(engine.structuralLighting)
         val strips=LatticeGuide.strips()
-        assertEquals(70,strips.size)
+        assertEquals(140,strips.size)
         assertEquals(strips.size,engine.level.lines.count { LatticeGuide.added(it.colorType) })
         assertTrue(engine.level.lines.any { it.colorType==LatticeGuide.GUARD })
         assertTrue(engine.level.lines.any { it.colorType==LatticeGuide.TREAD })

@@ -116,7 +116,7 @@ enum class EntityType {
 class ProceduralLevel(val genesisMode: Boolean = false) {
     val gridBound: Float get() = if (genesisMode) GenesisLayout.bound else 20f
     fun isBlocked(x: Float, z: Float, floorY: Float, radius: Float = 0.25f): Boolean =
-        if (genesisMode) GenesisLayout.isBlocked(x,z,(floorY/6f).toInt(),radius)
+        if (genesisMode) GenesisLayout.isBlocked(x,z,DistrictPlan.floorAtHeight(floorY),radius)
         else LevelLayout.isBlocked(x,z,radius)
 
     val lines = mutableListOf<Line3D>()
@@ -129,7 +129,7 @@ class ProceduralLevel(val genesisMode: Boolean = false) {
     var maxZ = 30f
     
     // Total vertical levels
-    val floorHeights = listOf(0f, 6f, 12f) // Multi-story vertical hub!
+    val floorHeights = if(genesisMode) (0 until DistrictPlan.FLOORS).map { DistrictPlan.height(it) } else listOf(0f, 6f, 12f) // Multi-story vertical hub!
 
     fun generate(seed: Long) {
         if (genesisMode) { GenesisLayout.populate(this); return }

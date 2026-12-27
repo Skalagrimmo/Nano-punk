@@ -23,6 +23,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.audio.AudioSynth
 import com.example.audio.SoundType
 import com.example.engine.EntityType
+import com.example.engine.DistrictPlan
 import com.example.engine.GameEngine
 import com.example.ui.components.*
 import com.example.ui.render.Html5TacticalView
@@ -221,7 +222,7 @@ private fun CompactHud(engine: GameEngine, modifier: Modifier = Modifier) {
                 Box(Modifier.fillMaxWidth((engine.willpower / 100f).coerceIn(0f, 1f)).fillMaxHeight()
                     .background(if (engine.willpower < 25) CyberRed else CyberCyan, RoundedCornerShape(2.dp)))
             }
-            Text(if(engine.activeConnector!=null) "F${engine.activeConnector!!.lower}↔F${engine.activeConnector!!.upper}" else "F${engine.currentFloorIndex}",
+            Text(if(engine.activeConnector!=null) "${DistrictPlan.label(engine.activeConnector!!.lower)}↔${DistrictPlan.label(engine.activeConnector!!.upper)}" else DistrictPlan.label(engine.currentFloorIndex),
                 color = Color.LightGray, fontSize = 12.sp)
         }
         if (engine.isDetected || engine.alertProgress > 0.5f) {

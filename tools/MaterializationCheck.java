@@ -28,16 +28,16 @@ public final class MaterializationCheck {
         }
         // Every integer cell centre, including genuine unsupported atria, exactly
         // matches canonical walkable deck coverage.
-        for(int f=0;f<3;f++)for(int x=DistrictPlan.MIN;x<DistrictPlan.MAX;x++)for(int z=DistrictPlan.MIN;z<DistrictPlan.MAX;z++){
+        for(int f=0;f<DistrictPlan.FLOORS;f++)for(int x=DistrictPlan.MIN;x<DistrictPlan.MAX;x++)for(int z=DistrictPlan.MIN;z<DistrictPlan.MAX;z++){
             boolean visible=false;
             for(var p:panels)if(p.floor==f&&p.kind==SurfacePlan.DECK&&x+.5f>=p.xyz[0]&&x+.5f<=p.xyz[6]&&
                      z+.5f>=p.xyz[2]&&z+.5f<=p.xyz[8]){visible=true;break;}
             req(visible==DistrictPlan.supported(x+.5f,z+.5f,f),"lost or invented floor "+f+" "+x+","+z);
         }
-        pass(floors+" deck panels exactly cover the original three-floor footprint; no fake floors in gaps");
+        pass(floors+" deck panels exactly cover the four-floor footprint; no fake floors in gaps");
 
         for(var p:panels)if(p.kind!=SurfacePlan.DECK){
-            req(p.xyz[1]==p.floor*6&&p.xyz[7]==p.floor*6+4,"wall height");
+            req(p.xyz[1]==DistrictPlan.height(p.floor)&&p.xyz[7]==DistrictPlan.height(p.floor)+DistrictPlan.wallHeight(p.floor),"wall height");
             req(DistrictPlan.blocked(p.x,p.z,p.floor,.25f),"phantom wall");
         }
         // At actual west archive entry, a target 5m forward is visible through

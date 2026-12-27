@@ -20,7 +20,7 @@ public final class GenesisCollision {
     private static Pose on(DistrictPlan.ConnectorSpec c,float d){
         return new Pose(d<c.length*.5f?c.lower:c.upper,c.height(d),c.id);
     }
-    private static Pose deck(int f){return new Pose(f,f*6f,null);}
+    private static Pose deck(int f){return new Pose(f,DistrictPlan.height(f),null);}
     private static boolean apron(DistrictPlan.ConnectorSpec c,float x,float z){
         return DistrictPlan.supported(x,z,c.upper)&&!DistrictPlan.wallBlocked(x,z,c.upper,RADIUS)&&
             !DistrictPlan.connectorBaseBlocked(x,z,c.upper,RADIUS);

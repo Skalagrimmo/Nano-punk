@@ -15,7 +15,7 @@ public final class LatticeGuide {
         public final float x,z,xx,zz,y;
         Strip(int floor,int role,int group,float x,float z,float xx,float zz){
             this.floor=floor;this.role=role;this.group=group;
-            this.x=x;this.z=z;this.xx=xx;this.zz=zz;y=floor*6f+LIFT;
+            this.x=x;this.z=z;this.xx=xx;this.zz=zz;y=DistrictPlan.height(floor)+LIFT;
         }
     }
     private static void add(List<Strip> list,int floor,int role,int group,float x,float z,float xx,float zz){
@@ -24,7 +24,7 @@ public final class LatticeGuide {
             float t=i/(float)n;
             if(DistrictPlan.blocked(x+(xx-x)*t,z+(zz-z)*t,floor,.10f))return;
         }
-        if(DistrictPlan.sweptWallBlocked(x,z,xx,zz,floor*6f,floor*6f,.10f,.05f))return;
+        if(DistrictPlan.sweptWallBlocked(x,z,xx,zz,DistrictPlan.height(floor),DistrictPlan.height(floor),.10f,.05f))return;
         list.add(new Strip(floor,role,group,x,z,xx,zz));
     }
     private static void bridge(List<Strip> out,int group,int floor,float x,float z,float xx,float zz){
@@ -45,7 +45,13 @@ public final class LatticeGuide {
         bridge(out,2,1,26,8,46,8);
         bridge(out,3,1,0,28,0,48);
         bridge(out,4,2,0,30,0,46);
-        int group=5;
+        // Two cross-tunnels and the high observation loop. Their tracks use
+        // the same support/obstacle validation as district causeways.
+        bridge(out,5,DistrictPlan.BASEMENT,60,-19,78,-19);
+        bridge(out,6,DistrictPlan.BASEMENT,60,12,78,12);
+        bridge(out,7,2,60,-13,80,-13);
+        bridge(out,8,2,60,14,80,14);
+        int group=9;
         for(var c:DistrictPlan.connectors()){
             for(int end=0;end<=1;end++){
                 int f=end==0?c.lower:c.upper;

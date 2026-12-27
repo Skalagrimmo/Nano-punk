@@ -17,7 +17,7 @@ data class GenesisConnector(
     fun lateral(x: Float,z: Float) = (x-x0)*uz-(z-z0)*ux
     fun contains(x: Float,z: Float,margin: Float=0f): Boolean =
         along(x,z) in 0f..length && abs(lateral(x,z)) <= halfWidth-margin
-    fun height(distance: Float) = lower*6f+(upper-lower)*6f*(distance/length).coerceIn(0f,1f)
+    fun height(distance: Float) = DistrictPlan.height(lower)+(DistrictPlan.height(upper)-DistrictPlan.height(lower))*(distance/length).coerceIn(0f,1f)
     fun point(distance: Float, side: Float=0f, y: Float=height(distance)) =
         Vector3D(x0+ux*distance+uz*side,y,z0+uz*distance-ux*side)
 }

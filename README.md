@@ -1,4 +1,4 @@
-# Nano-punk — Lattice v0.6.0
+# Nano-punk — Underworks v0.7.0
 
 First-person vector-wireframe immersive RPG for Android. **GOD TECH — NO LIFE.** Restore a continuous world damaged by the nanoplague. The legacy Recovery scenario remains in the engine and tests; the Android entry point now opens Genesis.
 
@@ -185,3 +185,11 @@ Validate the APK on real hardware (especially Mali-T830 / Galaxy J7 2016), profi
 ### Development APK signing
 
 CI explicitly prepares and caches a development-only debug keystore (`nanopunk-debug-keystore-v2`). This does not replace release signing. Older debug APKs may use a different certificate; Android will reject an in-place update if signatures differ. Do not uninstall to resolve this unless local progress has been backed up or its loss is acceptable. CI retries only the Robolectric native-runtime dependency using the alternate Maven Central hostname if necessary.
+
+
+## Underworks (0.7.0)
+
+- Foundry now has four elevations: B1 (-6 m), F0 (0 m), F1 (+6 m) and F2 (+12 m). B1 is 1,284 m² of real service tunnels under the production floor, with two enclosed cores, separate north/south return channels and a central heat-exchanger corridor. Both the western stair and eastern incline are bidirectional. The F2 observation ring surrounds an open furnace atrium; separate west/east stairways connect it to F1. An additional F0–F1 east stair offers a kiln bypass.
+- The five new connectors bring the total to eleven. Existing lift pairs, seven source IDs/locations, original F0/F1/F2 indices, checkpoint and journal save schema are unchanged. Five optional lore terminals extend the archives to 24. No new mandatory objectives or sentinel spawns.
+- All geometry, wall collision, deck height, shaft subtraction, navigation, lift transfer and terminal placement use the same canonical elevation identities. Basement walls end at the F0 ceiling, not above it. Physical walking skins, rails and solid stair bases are retained. The tactical map has B1/F0/F1/F2 tabs. 140 inlaid markings cover nine routes and 22 connector mouths.
+- Standalone checks: 56 assertions grouped as check cases across nine suites, including both directions on all 11 connectors, 363 invalid flank/back/shaft attempts, 96 wall segments in both directions, reachable sources/archives, separate B1/F2 loops and vertical isolation. New geometry remains spatially culled with the existing raster/halo limits. Not a handset performance measurement. Sentinels remain on their original decks.

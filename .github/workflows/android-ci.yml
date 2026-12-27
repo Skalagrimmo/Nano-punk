@@ -59,6 +59,11 @@ jobs:
           mkdir -p "$RUNNER_TEMP/lattice-check"
           javac --release 11 -d "$RUNNER_TEMP/lattice-check" app/src/main/java/com/example/engine/DistrictPlan.java app/src/main/java/com/example/engine/LatticeGuide.java app/src/main/java/com/example/engine/SurfacePlan.java app/src/main/java/com/example/engine/Reconstitution.java app/src/main/java/com/example/ui/render/PhotonField.java app/src/main/java/com/example/ui/render/SurfaceRaster.java app/src/main/java/com/example/ui/render/LatticeLighting.java tools/LatticeCheck.java
           java -cp "$RUNNER_TEMP/lattice-check" LatticeCheck
+      - name: Verify Foundry underworks and observation ring
+        run: |
+          mkdir -p "$RUNNER_TEMP/underworks-check"
+          javac --release 11 -d "$RUNNER_TEMP/underworks-check" app/src/main/java/com/example/engine/DistrictPlan.java app/src/main/java/com/example/engine/DistrictNavigator.java app/src/main/java/com/example/engine/GenesisCollision.java tools/UnderworksCheck.java
+          java -cp "$RUNNER_TEMP/underworks-check" UnderworksCheck
       - uses: gradle/actions/setup-gradle@v4
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
@@ -95,13 +100,19 @@ jobs:
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: Nano-punk-v0.6.0-lattice-debug
+          name: Nano-punk-v0.7.0-underworks-debug
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+      - name: Restore Robolectric SDK download cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented
+          key: nanopunk-robolectric-instrumented-v1
       - name: Run regression tests
         run: |
           for attempt in 1 2 3; do
             if [ "$attempt" = 2 ]; then export NANOPUNK_NATIVE_MIRROR=1; else unset NANOPUNK_NATIVE_MIRROR; fi
+            if [ "$attempt" = 3 ]; then unset NANOPUNK_ROBOLECTRIC_REPO; else export NANOPUNK_ROBOLECTRIC_REPO=https://repo.maven.apache.org/maven2; fi
             if ./gradlew --no-daemon --no-configuration-cache --stacktrace :app:testDebugUnitTest; then exit 0; fi
             if [ "$attempt" != 3 ]; then sleep 25; fi
           done

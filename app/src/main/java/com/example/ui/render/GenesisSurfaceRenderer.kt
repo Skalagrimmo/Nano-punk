@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.nativeCanvas
+import com.example.engine.DistrictPlan
 import com.example.engine.GameEngine
 import com.example.engine.GenesisLayout
 import com.example.engine.LatticeGuide
@@ -31,7 +32,7 @@ internal class GenesisSurfaceRenderer {
         init {
             for(i in horizontal.indices) {
                 val s=GenesisLayout.sources[i]
-                val dx=panel.x-s.x; val dz=panel.z-s.z; val dy=panel.y-s.floor*6f-2.2f
+                val dx=panel.x-s.x; val dz=panel.z-s.z; val dy=panel.y-DistrictPlan.height(s.floor)-2.2f
                 horizontal[i]=sqrt(dx*dx+dz*dz)
                 spatial[i]=dx*dx+dz*dz+dy*dy
             }

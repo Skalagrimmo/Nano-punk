@@ -32,7 +32,7 @@ object ImpulseRules {
             val t=i.toFloat()/samples
             val x=origin.x+d.x*t; val z=origin.z+d.z*t
             val y=origin.y+d.y*t
-            if(y>=floor*6f && y<=floor*6f+4f &&
+            if(y>=DistrictPlan.height(floor) && y<=DistrictPlan.height(floor)+DistrictPlan.wallHeight(floor) &&
                 GenesisLayout.walls.any { it.floor==floor && it.blocks(x,z,0.15f) }) return false
         }
         return true

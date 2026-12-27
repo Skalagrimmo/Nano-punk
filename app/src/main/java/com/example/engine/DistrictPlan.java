@@ -4,13 +4,23 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Authored, continuous world footprint. Absolute X/Z in metres; three decks
- * separated by six metres. Collision, rendering and maps consume this plan.
+ * Authored, continuous world footprint. Absolute X/Z in metres; four height-indexed decks; the original F0/F1/F2 identities are stable.
+ * B1 is appended as index 3 at -6 m. Collision, rendering and maps consume this plan.
  */
 public final class DistrictPlan {
     private DistrictPlan() {}
     public static final int MIN=-32, MAX=96;
-    public static final int FLOORS=3;
+    public static final int FLOORS=4, BASEMENT=3;
+    // Floor index is an identity, not an elevation. Appending B1 avoids
+    // renumbering the existing map, interactables and persisted checkpoints.
+    public static float height(int floor){return floor==BASEMENT?-6f:floor*6f;}
+    public static float wallHeight(int floor){return floor==BASEMENT?6f:4f;}
+    public static String label(int floor){return floor==BASEMENT?"B1":"F"+floor;}
+    public static int floorAtHeight(float y){
+        if(!Float.isFinite(y))return -1;
+        for(int f=0;f<FLOORS;f++)if(Math.abs(height(f)-y)<.01f)return f;
+        return -1;
+    }
     public static final int SPAN=MAX-MIN+1;
 
     // x1,z1,x2,z2. Shared boundaries are traversable, unsupported gaps are not.
@@ -29,7 +39,15 @@ public final class DistrictPlan {
         {
             {-10,15,10,30},{-18,20,-8,26},{8,20,18,26},
             // Crown-to-Nursery canopy aqueduct, elevated greenhouses.
-            {-4,30,4,46},{-12,46,12,54},{-20,52,-6,84},{6,52,20,84},{-6,74,6,82}
+            {-4,30,4,46},{-12,46,12,54},{-20,52,-6,84},{6,52,20,84},{-6,74,6,82},
+            // Foundry high observation ring. Central furnace atrium is open.
+            {50,-16,60,18},{80,-16,92,18},{60,-16,80,-10},{60,10,80,18}
+        },
+        {
+            // B1: two parallel service galleries, north and south cross
+            // tunnels, plus an isolated central heat-exchanger corridor.
+            {50,-23,60,16},{78,-23,90,16},
+            {60,-23,78,-15},{60,8,78,16},{66,-15,72,8}
         }
     };
     // Walls per floor, same absolute ordered endpoints as the original district.
@@ -59,7 +77,19 @@ public final class DistrictPlan {
         },
         {
             {-7,19,-7,27},{7,19,7,27},{-7,27,-2,27},{2,27,7,27},
-            {-19,59,-12,59},{-19,72,-19,80},{12,59,19,59},{19,72,19,80}
+            {-19,59,-12,59},{-19,72,-19,80},{12,59,19,59},{19,72,19,80},
+            // Upper control booths: real open doorways and sightlines.
+            {51,-13,51,-4},{51,-13,55,-13},{58,-13,60,-13},
+            {83,13,86,13},{89,13,92,13},{83,13,83,18}
+        },
+        {
+            // Full-height tunnel walls, including the two inaccessible cores.
+            {50,-23,90,-23},{90,-23,90,16},{50,16,90,16},{50,-23,50,16},
+            {60,-15,66,-15},{60,-15,60,8},{60,8,66,8},{66,-15,66,8},
+            {72,-15,78,-15},{72,-15,72,8},{72,8,78,8},{78,-15,78,8},
+            // Partitioned service vaults with generous, open doorways.
+            {50,-15,53,-15},{57,-15,60,-15},
+            {78,3,82,3},{86,3,90,3}
         }
     };
     /** Connector geometry is canonical here, consumed by movement, collision,
@@ -78,7 +108,7 @@ public final class DistrictPlan {
         }
         public float along(float x,float z){return (x-x0)*ux+(z-z0)*uz;}
         public float lateral(float x,float z){return (x-x0)*uz-(z-z0)*ux;}
-        public float height(float d){return lower*6f+(upper-lower)*6f*Math.max(0f,Math.min(1f,d/length));}
+        public float height(float d){return DistrictPlan.height(lower)+(DistrictPlan.height(upper)-DistrictPlan.height(lower))*Math.max(0f,Math.min(1f,d/length));}
         public float[] shaft(){
             float clearance=halfWidth+0.10f;
             return new float[]{Math.min(x0,x1)-Math.abs(uz)*clearance,Math.min(z0,z1)-Math.abs(ux)*clearance,
@@ -91,7 +121,12 @@ public final class DistrictPlan {
         new ConnectorSpec("crown_stairs","Crown access stair",1,2,2.3f,3f,2.3f,16.5f,1.3f,true),
         new ConnectorSpec("foundry_ramp","Foundry intake incline",0,1,42f,-11f,56f,-11f,1.5f,false),
         new ConnectorSpec("nursery_ramp","Nursery root ramp",0,1,-17f,50f,-17f,66f,1.5f,false),
-        new ConnectorSpec("nursery_stairs","Canopy gallery stair",1,2,16f,58f,16f,74f,1.4f,true)
+        new ConnectorSpec("nursery_stairs","Canopy gallery stair",1,2,16f,58f,16f,74f,1.4f,true),
+        new ConnectorSpec("foundry_b1_west","West underworks stair",BASEMENT,0,54f,12f,54f,-4f,1.3f,true),
+        new ConnectorSpec("foundry_b1_east","East underworks incline",BASEMENT,0,84f,-20f,84f,-4f,1.3f,false),
+        new ConnectorSpec("foundry_east_stair","Kiln bypass stair",0,1,87f,-4f,87f,13f,1.3f,true),
+        new ConnectorSpec("foundry_gallery_west","Western observation stair",1,2,56f,-5f,56f,10f,1.4f,true),
+        new ConnectorSpec("foundry_gallery_east","Eastern observation stair",1,2,90.5f,-15f,90.5f,2f,1.25f,true)
     };
     public static ConnectorSpec[] connectors(){return CONNECTORS.clone();}
     /** Subtract rectangle interiors; shared edges remain closed landing seams.
@@ -208,7 +243,7 @@ public final class DistrictPlan {
     public static boolean sweptWallBlocked(float x,float z,float xx,float zz,float feet,float nextFeet,float radius,float bodyHeight){
         final float rr=radius*radius,dh=nextFeet-feet;
         for(int f=0;f<FLOORS;f++){
-            float bottom=f*6f-bodyHeight,top=f*6f+4f;
+            float bottom=height(f)-bodyHeight,top=height(f)+wallHeight(f)-.001f;
             if(Math.min(feet,nextFeet)>top||Math.max(feet,nextFeet)<bottom)continue;
             float a=0f,b=1f;
             if(dh!=0f){

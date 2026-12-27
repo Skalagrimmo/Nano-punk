@@ -14,21 +14,21 @@ public final class LatticeCheck {
     static float brightness(int c){return lum(c)*(c>>>24)/255f;}
     static int diff(int a,int b){return Math.max(Math.abs(((a>>16)&255)-((b>>16)&255)),Math.max(Math.abs(((a>>8)&255)-((b>>8)&255)),Math.abs((a&255)-(b&255))));}
     public static void main(String[] args){
-        int[] groups=new int[17];
+        int[] groups=new int[9+DistrictPlan.connectors().length*2];
         for(var s:LatticeGuide.strips()){
             groups[s.group]++;
-            req(s.role==(s.group<5?LatticeGuide.TRACK:LatticeGuide.THRESHOLD),"wrong lane role");
-            req(Math.abs(s.y-s.floor*6f-LatticeGuide.LIFT)<.00001f,"floating marking");
+            req(s.role==(s.group<9?LatticeGuide.TRACK:LatticeGuide.THRESHOLD),"wrong lane role");
+            req(Math.abs(s.y-DistrictPlan.height(s.floor)-LatticeGuide.LIFT)<.00001f,"floating marking");
             for(int i=0;i<=20;i++){
                 float t=i/20f;
                 req(!DistrictPlan.blocked(s.x+(s.xx-s.x)*t,s.z+(s.zz-s.z)*t,s.floor,.10f),"guide crosses unsupported/solid area");
             }
-            req(!DistrictPlan.sweptWallBlocked(s.x,s.z,s.xx,s.zz,s.floor*6f,s.floor*6f,.10f,.05f),"marking crosses wall");
+            req(!DistrictPlan.sweptWallBlocked(s.x,s.z,s.xx,s.zz,DistrictPlan.height(s.floor),DistrictPlan.height(s.floor),.10f,.05f),"marking crosses wall");
         }
-        for(int i=0;i<5;i++)req(groups[i]>=4,"unmarked physical bridge "+i);
-        for(int i=5;i<17;i++)req(groups[i]==1,"landing unmarked "+i);
-        req(LatticeGuide.strips().size()<=100,"guide geometry budget");
-        pass(LatticeGuide.strips().size()+" inlaid marks on five actual causeways and twelve connector mouths");
+        for(int i=0;i<9;i++)req(groups[i]>=4,"unmarked physical bridge "+i);
+        for(int i=9;i<groups.length;i++)req(groups[i]==1,"landing unmarked "+i);
+        req(LatticeGuide.strips().size()==140,"guide geometry budget");
+        pass(LatticeGuide.strips().size()+" inlaid marks on nine actual routes and twenty-two connector mouths");
 
         float on=LatticeGuide.influence(33f,1.05f,0);
         req(on>.9f,"weak local response");
@@ -46,7 +46,7 @@ public final class LatticeCheck {
             req(p.kind==SurfacePlan.BASE,"walkable-looking stair shell");
             bases++;
         }
-        req(treads==85&&risers==72&&bases==170,"connector surface topology changed "+treads+"/"+risers+"/"+bases);
+        req(treads==185&&risers==168&&bases==367,"connector surface topology changed "+treads+"/"+risers+"/"+bases);
         for(int state=0;state<2;state++)for(int d=0;d<3;d++){
             float e=d==1?1:0,n=d==2?1:0;
             int top=LatticeLighting.face(SurfacePlan.RAMP,LatticeLighting.orderedFace(SurfacePlan.RAMP,e,n),state,0,.1f,0,3);
@@ -54,7 +54,7 @@ public final class LatticeCheck {
             int base=LatticeLighting.face(SurfacePlan.BASE,LatticeLighting.orderedFace(SurfacePlan.BASE,e,n),state,0,.1f,0,3);
             req(lum(top)>lum(riser)+8&&lum(riser)>lum(base)+4,"walkable top lost contrast");
         }
-        pass("unchanged connector geometry; brighter walking skin, separate riser and dark closed base");
+        pass("extended connector geometry; brighter walking skin, separate riser and dark closed base");
 
         for(int d=0;d<3;d++)for(int s=0;s<=10;s++){
             float e=d==1?1:0,n=d==2?1:0,stable=s*.1f;

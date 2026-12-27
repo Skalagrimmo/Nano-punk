@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.audio.AudioSynth
 import com.example.audio.SoundType
+import com.example.engine.DistrictPlan
 import com.example.engine.GameEngine
 import com.example.ui.CyberAmber
 import com.example.ui.CyberCyan
@@ -129,7 +130,7 @@ fun TacticalTelemetryHUD(
                         )
                         Spacer(modifier = Modifier.width(3.dp))
                         Text(
-                            text = "F-0${engine.currentFloorIndex}",
+                            text = if(engine.genesisMode) DistrictPlan.label(engine.currentFloorIndex) else "F-0${engine.currentFloorIndex}",
                             color = CyberGreen,
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Bold,

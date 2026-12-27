@@ -38,12 +38,12 @@ class GameEngine(
         val local=GenesisLayout.sources.filter { !world.isActivated(it.id) &&
             GenesisLayout.districtAt(it.x,it.z).id==here.id }
         val nearest=local.filter { it.floor==currentFloorIndex }.minByOrNull {
-            getDistanceToPlayer(Vector3D(it.x,it.floor*6f,it.z)) }
+            getDistanceToPlayer(Vector3D(it.x,DistrictPlan.height(it.floor),it.z)) }
         if(nearest!=null) {
-            val dist=getDistanceToPlayer(Vector3D(nearest.x,nearest.floor*6f,nearest.z))
+            val dist=getDistanceToPlayer(Vector3D(nearest.x,DistrictPlan.height(nearest.floor),nearest.z))
             return when { dist<6f -> "SIGNAL STRONG"; dist<15f -> "SIGNAL MEDIUM"; else -> "SIGNAL WEAK" }
         }
-        if(local.isNotEmpty()) return "SEARCH F${local.first().floor}"
+        if(local.isNotEmpty()) return "SEARCH ${DistrictPlan.label(local.first().floor)}"
         val next=GenesisLayout.districts.firstOrNull { d -> GenesisLayout.sources.any {
             !world.isActivated(it.id) && GenesisLayout.districtAt(it.x,it.z).id==d.id } }
         return when(next?.id) {
@@ -301,8 +301,12 @@ class GameEngine(
         if (genesisMode) {
             val district=home?.let { GenesisLayout.districtAt(it.x,it.z).id } ?: 0
             val points = when(district) {
-                1 -> if(floorIndex==0) listOf(66f to -18f,74f to -12f,82f to -16f,86f to -10f)
-                     else listOf(78f to 8f,85f to 8f,88f to 18f,81f to 8f)
+                1 -> when(floorIndex) {
+                    0 -> listOf(66f to -18f,74f to -12f,82f to -16f,86f to -10f)
+                    1 -> listOf(78f to 8f,85f to 8f,88f to 18f,81f to 8f)
+                    2 -> listOf(53f to 14f,70f to 14f,85f to 14f,86f to -13f,70f to -13f)
+                    else -> listOf(69f to 12f,69f to -10f,64f to -19f,75f to -19f)
+                }
                 2 -> when(floorIndex) {
                     0 -> listOf(16f to 58f,14f to 66f,20f to 68f,16f to 78f)
                     1 -> listOf(-14f to 60f,-14f to 68f,-14f to 78f,-18f to 65f)
@@ -314,7 +318,7 @@ class GameEngine(
                 else -> listOf(4f to 18f, 0f to 17f, 4f to 25f, 0f to 22f)
                 }
             }
-            return points.map { Vector3D(it.first, floorIndex*6f+1.5f,it.second) }
+            return points.map { Vector3D(it.first, DistrictPlan.height(floorIndex)+1.5f,it.second) }
         }
         return when (floorIndex) {
             0 -> listOf(
@@ -531,7 +535,7 @@ class GameEngine(
             districtSettled=world.network.allLiving()
             world.checkpointSource()?.let { anchor ->
                 if(!GenesisLayout.isBlocked(anchor.x,anchor.z,anchor.floor))
-                    camera=Camera(x=anchor.x,y=anchor.floor*6f+1.2f,z=anchor.z,yaw=0f,pitch=0f)
+                    camera=Camera(x=anchor.x,y=DistrictPlan.height(anchor.floor)+1.2f,z=anchor.z,yaw=0f,pitch=0f)
             }
         }
         isSpatialOpenWorldMode = false
@@ -705,7 +709,7 @@ class GameEngine(
             camera.x=lift.x; camera.z=lift.z; camera.y=destY+1.2f
             lastPositionX=camera.x; lastPositionZ=camera.z
             stationaryRecoveryPosX=camera.x; stationaryRecoveryPosZ=camera.z
-            notifyPlayer("LEVEL F${lift.destination}", "Lift transfer complete")
+            notifyPlayer("LEVEL ${DistrictPlan.label(lift.destination)}", "Lift transfer complete")
             AudioSynth.playSound(SoundType.SCANNER)
             return
         }
@@ -1024,7 +1028,7 @@ class GameEngine(
                                 val ratio = (step / dist).coerceAtMost(1.0f)
                                 val nextX=entity.position.x+dx*ratio
                                 val nextZ=entity.position.z+dz*ratio
-                                if(!genesisMode || !level.isBlocked(nextX,nextZ,droneFloorIndex*6f)) {
+                                if(!genesisMode || !level.isBlocked(nextX,nextZ,DistrictPlan.height(droneFloorIndex))) {
                                     entity.position=Vector3D(nextX,entity.position.y,nextZ)
                                 } else {
                                     dronePaths.remove(entity.id)

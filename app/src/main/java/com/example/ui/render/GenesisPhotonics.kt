@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import com.example.engine.Camera
+import com.example.engine.DistrictPlan
 import com.example.engine.GameEngine
 import com.example.engine.GenesisLayout
 import com.example.engine.LatticeGuide
@@ -44,7 +45,7 @@ internal class GenesisPhotonics {
             for(i in horizontal.indices) {
                 val source=GenesisLayout.sources[i]
                 val dx=pos.x-source.x; val dz=pos.z-source.z
-                val dy=pos.y-(source.floor*6f+2.2f)
+                val dy=pos.y-(DistrictPlan.height(source.floor)+2.2f)
                 horizontal[i]=sqrt(dx*dx+dz*dz)
                 spatialSquared[i]=dx*dx+dz*dz+dy*dy
             }
@@ -243,7 +244,7 @@ internal class GenesisPhotonics {
             }
             // A stable source has a steady crystalline heart, not a floating
             // objective icon. It is anchored inside the existing source tower.
-            val center=Vector3D(source.x,source.floor*6f+2.2f,source.z)
+            val center=Vector3D(source.x,DistrictPlan.height(source.floor)+2.2f,source.z)
             val dx=center.x-camera.x; val dz=center.z-camera.z
             if(dx*dx+dz*dz>PhotonField.DRAW_DISTANCE*PhotonField.DRAW_DISTANCE ||
                 !camera.isSphereInFrustum(center,1.3f,w,h)) continue

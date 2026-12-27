@@ -27,15 +27,20 @@ class GenesisWorldTest {
         assertFalse(level.isBlocked(0f,6f,6f))
         assertTrue(level.isBlocked(4.1f,15f,6f))
         assertTrue(level.isBlocked(25f,25f,12f))
-        for(floor in 0..2) {
-            val pathfinder=DijkstraPathfinder(level,floor*6f)
+        for(floor in 0 until DistrictPlan.FLOORS) {
+            val pathfinder=DijkstraPathfinder(level,DistrictPlan.height(floor))
             val points = (GenesisLayout.sources.filter { it.floor==floor }.map { it.x to it.z } +
                 GenesisLayout.allRecords.filter { it.floor==floor }.map { it.x to it.z } +
                 GenesisLayout.allLifts.filter { it.floor==floor }.map { it.x to it.z })
-            val start=if(floor==0) 0f to -28f else points.last()
             for((x,z) in points) {
-                assertFalse("Interactable on blocked cell ($floor,$x,$z)",level.isBlocked(x,z,floor*6f))
-                val path=pathfinder.findPath(Vector3D(start.first,floor*6f,start.second),Vector3D(x,floor*6f,z))
+                val start=when {
+                    floor==0 -> 0f to -28f
+                    floor==2 && x>=40f -> 56f to 12f
+                    floor==DistrictPlan.BASEMENT -> 54f to 13f
+                    else -> points.last()
+                }
+                assertFalse("Interactable on blocked cell ($floor,$x,$z)",level.isBlocked(x,z,DistrictPlan.height(floor)))
+                val path=pathfinder.findPath(Vector3D(start.first,DistrictPlan.height(floor),start.second),Vector3D(x,DistrictPlan.height(floor),z))
                 assertTrue("No route on floor $floor to $x,$z",path.isNotEmpty())
                 assertEquals(x,path.last().x,0.01f)
                 assertEquals(z,path.last().z,0.01f)
@@ -105,7 +110,7 @@ class GenesisWorldTest {
         val engine=GameEngine(true)
         fun pose(f:Int,x:Float,z:Float,yaw:Float) {
             engine.currentFloorIndex=f
-            engine.camera.x=x;engine.camera.z=z;engine.camera.y=f*6f+1.2f;engine.camera.yaw=yaw
+            engine.camera.x=x;engine.camera.z=z;engine.camera.y=DistrictPlan.height(f)+1.2f;engine.camera.yaw=yaw
         }
         pose(0,30f,0f,(Math.PI/2).toFloat())
         repeat(90) { engine.movePlayer(1f,0f) }
@@ -130,6 +135,21 @@ class GenesisWorldTest {
         pose(0,36f,0f,0f)
         repeat(50) { engine.movePlayer(1f,0f) }
         assertTrue("Unsupported bridge edge blocks movement",engine.camera.z<=4.76f)
+    }
+
+    @Test fun belowGroundArchiveRespectsElevationAndSurvivesRestart() {
+        val engine=GameEngine(true)
+        val terminal=moveTo(engine,"log_foundry_coolant")
+        assertEquals(DistrictPlan.BASEMENT,engine.currentFloorIndex)
+        assertEquals(-4.8f,engine.camera.y,0.001f)
+        assertEquals(terminal.id,engine.getTargetEntityInRange()?.id)
+        assertTrue(engine.interactWithTarget())
+        val saved=engine.genesis!!.progress()
+        assertTrue(terminal.id in saved.journal)
+        assertTrue(terminal.id in GameEngine(true,saved).genesis!!.journal)
+        val above=GameEngine(true)
+        above.camera.x=terminal.position.x;above.camera.z=terminal.position.z
+        assertNotEquals(terminal.id,above.getTargetEntityInRange()?.id)
     }
 
     @Test fun oldSaveKeepsThreeRestoredSourcesAndNewCheckpointSurvivesRestart() {

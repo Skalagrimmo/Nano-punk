@@ -14,8 +14,8 @@ android {
     applicationId = "com.aistudio.nanopunk.vctrgm"
     minSdk = 24
     targetSdk = 36
-    versionCode = 13
-    versionName = "0.6.0-lattice"
+    versionCode = 14
+    versionName = "0.7.0-underworks"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -122,4 +122,10 @@ dependencies {
   debugImplementation(libs.androidx.compose.ui.tooling)
   // "ksp"(libs.androidx.room.compiler)
   // "ksp"(libs.moshi.kotlin.codegen)
+}
+
+
+// Robolectric downloads instrumented Android jars outside Gradle's repository cache.
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+  System.getenv("NANOPUNK_ROBOLECTRIC_REPO")?.let { systemProperty("robolectric.dependency.repo.url", it) }
 }

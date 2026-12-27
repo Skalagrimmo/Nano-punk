@@ -19,7 +19,7 @@ public final class CollisionCheck {
         for(var c:DistrictPlan.connectors()){
             // This is the same Java routine called by the Android player.
             float d=-.5f;
-            int f=c.lower; String id=null; float y=f*6f;
+            int f=c.lower; String id=null; float y=DistrictPlan.height(f);
             int n=(int)Math.ceil((c.length+1f)/.15f);
             for(int i=1;i<=n;i++){
                 float next=-.5f+(c.length+1f)*i/n;
@@ -62,8 +62,8 @@ public final class CollisionCheck {
         for(int f=0;f<DistrictPlan.FLOORS;f++)for(float[] w:DistrictPlan.walls(f)){
             float mx=(w[0]+w[2])*.5f,mz=(w[1]+w[3])*.5f;
             float dx=w[0]==w[2]?1f:0f,dz=w[1]==w[3]?1f:0f;
-            req(DistrictPlan.sweptWallBlocked(mx-dx,mz-dz,mx+dx,mz+dz,f*6f,f*6f,.25f,1.65f),"wall crossing missed");
-            req(DistrictPlan.sweptWallBlocked(mx+dx,mz+dz,mx-dx,mz-dz,f*6f,f*6f,.25f,1.65f),"reverse wall crossing missed");
+            req(DistrictPlan.sweptWallBlocked(mx-dx,mz-dz,mx+dx,mz+dz,DistrictPlan.height(f),DistrictPlan.height(f),.25f,1.65f),"wall crossing missed");
+            req(DistrictPlan.sweptWallBlocked(mx+dx,mz+dz,mx-dx,mz-dz,DistrictPlan.height(f),DistrictPlan.height(f),.25f,1.65f),"reverse wall crossing missed");
             walls++;
         }
         pass(walls+" authored wall segments swept in both directions");
@@ -80,7 +80,7 @@ public final class CollisionCheck {
         var shell=SurfacePlan.connectorShell();
         for(var p:shell){
             req(p.kind==SurfacePlan.BASE,"base material");
-            req(p.y>p.floor*6f,"degenerate base");
+            req(p.y>DistrictPlan.height(p.floor),"degenerate base");
             boolean found=false;
             for(var c:DistrictPlan.connectors())if(c.lower==p.floor){
                 float d=c.along(p.x,p.z),s=Math.abs(c.lateral(p.x,p.z));
@@ -96,7 +96,7 @@ public final class CollisionCheck {
             for(float d=.25f;d<c.length;d+=.25f)
                 req(DistrictPlan.connectorBaseBlocked(x(c,d,0),z(c,d,0),c.lower,.25f),"base interior passable");
         }
-        pass(faces+" real side/rear material panels share solid bases; all six mouths open");
+        pass(faces+" real side/rear material panels share solid bases; all eleven mouths open");
         System.out.println("Collision checks: "+passed+"/5 PASS");
     }
 }

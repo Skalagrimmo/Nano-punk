@@ -39,7 +39,7 @@ public final class SurfacePlan {
     public static List<Panel> connectorShell(){
         List<Panel> out=new ArrayList<>();
         for(var c:DistrictPlan.connectors()){
-            float base=c.lower*6f,w=c.halfWidth;
+            float base=DistrictPlan.height(c.lower),w=c.halfWidth;
             int n=c.stairs?24:(int)Math.ceil(c.length/4f);
             for(int i=0;i<n;i++){
                 float a=c.length*i/n,b=c.length*(i+1)/n,ya=c.height(a),yb=c.stairs?ya:c.height(b);
@@ -77,7 +77,7 @@ public final class SurfacePlan {
     public static List<Panel> architecture(){
         List<Panel> result=new ArrayList<>();
         for(int f=0;f<DistrictPlan.FLOORS;f++){
-            float y=f*6f;
+            float y=DistrictPlan.height(f);
             for(float[] d:DistrictPlan.decks(f)){
                 for(float x=d[0];x<d[2];x+=8f)for(float z=d[1];z<d[3];z+=8f){
                     float xx=Math.min(x+8f,d[2]),zz=Math.min(z+8f,d[3]);
@@ -90,7 +90,7 @@ public final class SurfacePlan {
                 for(int i=0;i<n;i++){
                     float a=i/(float)n,b=(i+1)/(float)n;
                     float x=w[0]+dx*a,z=w[1]+dz*a,xx=w[0]+dx*b,zz=w[1]+dz*b;
-                    result.add(new Panel(dx==0?WALL_X:WALL_Z,f,x,y,z,xx,y,zz,xx,y+4f,zz,x,y+4f,z));
+                    result.add(new Panel(dx==0?WALL_X:WALL_Z,f,x,y,z,xx,y,zz,xx,y+DistrictPlan.wallHeight(f),zz,x,y+DistrictPlan.wallHeight(f),z));
                 }
             }
         }

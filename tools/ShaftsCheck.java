@@ -26,8 +26,8 @@ public final class ShaftsCheck {
             req(!DistrictPlan.blocked(c.x0-c.ux*.5f,c.z0-c.uz*.5f,c.lower,.25f),"foot obstructed");
             shafts++;
         }
-        req(shafts==6,"connector count");
-        pass("all six full-width shafts clear the entire upper floor; real supported landing seams");
+        req(shafts==11,"connector count");
+        pass("all eleven full-width shafts clear the entire upper floor; real supported landing seams");
 
         int total=0;
         for(int f=0;f<DistrictPlan.FLOORS;f++){
