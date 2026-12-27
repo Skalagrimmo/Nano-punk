@@ -19,11 +19,11 @@ internal class GenesisMorphRenderer {
     private val mesh=Morphogenesis.Mesh()
     private val projected=FloatArray(Morphogenesis.VERTICES*3)
     private val clipped=FloatArray(3)
-    private val railPoints=FloatArray(Morphogenesis.edgeCount(true,false)*4)
-    private val webPoints=FloatArray(Morphogenesis.edgeCount(true,true)*4)
+    private val railPoints=FloatArray(Morphogenesis.edgeCount(true,false)*SurfaceRaster.MAX_LINE_FLOATS)
+    private val webPoints=FloatArray(Morphogenesis.edgeCount(true,true)*SurfaceRaster.MAX_LINE_FLOATS)
     private val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply { style=Paint.Style.STROKE }
 
-    private fun batch(camera:Camera,position:Vector3D,w:Float,h:Float,fine:Boolean,web:Boolean,output:FloatArray):Int {
+    private fun batch(camera:Camera,position:Vector3D,w:Float,h:Float,fine:Boolean,web:Boolean,output:FloatArray,depth:SurfaceRaster?):Int {
         val local=mesh.xyz
         var n=0
         for(e in 0 until Morphogenesis.edgeCount(fine,web)) {
@@ -32,8 +32,11 @@ internal class GenesisMorphRenderer {
             val ad=projected[a+2]; val bd=projected[b+2]
             if(ad<0.1f && bd<0.1f) continue
             if(ad>=0.1f && bd>=0.1f) {
-                output[n++]=projected[a]; output[n++]=projected[a+1]
-                output[n++]=projected[b]; output[n++]=projected[b+1]
+                if(depth!=null) n=depth.line(projected[a],projected[a+1],ad,projected[b],projected[b+1],bd,output,n)
+                else {
+                    output[n++]=projected[a]; output[n++]=projected[a+1]
+                    output[n++]=projected[b]; output[n++]=projected[b+1]
+                }
             } else {
                 // Clip to the near plane instead of vanishing when the player
                 // approaches part of a long flexible body.
@@ -46,14 +49,17 @@ internal class GenesisMorphRenderer {
                 val y=position.y+local[rear+1]+(local[front+1]-local[rear+1])*t
                 val z=position.z+local[rear+2]+(local[front+2]-local[rear+2])*t
                 if(!camera.projectCoherentInto(x,y,z,w,h,clipped,0)) continue
-                output[n++]=clipped[0]; output[n++]=clipped[1]
-                output[n++]=projected[front]; output[n++]=projected[front+1]
+                if(depth!=null) n=depth.line(clipped[0],clipped[1],clipped[2],projected[front],projected[front+1],fd,output,n)
+                else {
+                    output[n++]=clipped[0]; output[n++]=clipped[1]
+                    output[n++]=projected[front]; output[n++]=projected[front+1]
+                }
             }
         }
         return n
     }
 
-    fun render(ds:DrawScope,camera:Camera,entity:GameEntity,w:Float,h:Float) {
+    fun render(ds:DrawScope,camera:Camera,entity:GameEntity,w:Float,h:Float,depth:SurfaceRaster?=null) {
         val pos=entity.position
         val dx=pos.x-camera.x; val dy=pos.y-camera.y; val dz=pos.z-camera.z
         val distance=sqrt(dx*dx+dy*dy+dz*dz)
@@ -76,17 +82,17 @@ internal class GenesisMorphRenderer {
             frozen -> 0x85F3FF
             slowed -> 0xFFB55E
             entity.isAlert -> 0xFF405E
-            else -> Reconstitution.sentinel(entity.morphVariant).color
+            else -> if(entity.morphVariant>=0) Reconstitution.sentinel(entity.morphVariant).color else 0xE977A5
         }
         val opacity=(1f-distance/30f).coerceIn(0.14f,1f)
         val canvas=ds.drawContext.canvas.nativeCanvas
-        val webCount=batch(camera,pos,w,h,fine,true,webPoints)
+        val webCount=batch(camera,pos,w,h,fine,true,webPoints,depth)
         if(webCount>0) {
             paint.color=((opacity*0.56f*255f).toInt() shl 24) or rgb
             paint.strokeWidth=if(fine) 1.05f else 0.9f
             canvas.drawLines(webPoints,0,webCount,paint)
         }
-        val railCount=batch(camera,pos,w,h,fine,false,railPoints)
+        val railCount=batch(camera,pos,w,h,fine,false,railPoints,depth)
         if(railCount>0) {
             paint.color=((opacity*255f).toInt() shl 24) or rgb
             paint.strokeWidth=if(frozen) 2.3f else if(fine) 1.8f else 1.4f

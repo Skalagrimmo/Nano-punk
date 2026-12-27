@@ -320,6 +320,8 @@ private fun TacticalConsole(
             Text("FPS ${engine.fps} | MEM ${engine.currentMemory} MB | ENTITIES ${engine.activeEntityCount}",
                 color = Color.LightGray, fontSize = 12.sp)
             if(engine.genesisMode) {
+                ControlButton(if(engine.solidSurfaces) "MATERIAL: SOLID" else "MATERIAL: WIREFRAME",
+                    CyberCyan,Modifier.fillMaxWidth()) { engine.solidSurfaces=!engine.solidSurfaces }
                 ControlButton(if(showMorphLab) "HIDE MORPH LAB" else "MORPH LAB",CyberCyan,Modifier.fillMaxWidth()) {
                     showMorphLab=!showMorphLab
                 }

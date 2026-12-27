@@ -133,4 +133,28 @@ class GenesisArchitectureTest {
         val traveled=(target.position-before).length()
         assertTrue(traveled>0f && traveled<=0.011f)
     }
+
+    @Test fun specialisedSentinelsKeepTheExactSamePulseSlowMultiplier() {
+        for(variant in 0..2) {
+            val engine=GameEngine(true)
+            engine.level.entities.filter { it.type==EntityType.DRONE }.forEach { it.active=false }
+            engine.isInvincible=true
+            val target=GameEntity("profile_test_$variant",EntityType.DRONE,Vector3D(0f,1.5f,-18f),morphVariant=variant)
+            engine.level.entities.add(target)
+            engine.camera.x=0f;engine.camera.z=-26f;engine.camera.yaw=0f
+            engine.triggerImpulse()
+            repeat(100) { engine.updateTicks() }
+            assertEquals(Vector3D(0f,1.5f,-18f),target.position)
+            repeat(60) { engine.updateTicks() }
+            assertEquals(0f,target.stunTimer,0.001f)
+            assertTrue(target.slowTimer>7.8f)
+            val before=target.position
+            engine.dronePaths[target.id]=listOf(Vector3D(before.x+1f,before.y,before.z))
+            engine.dronePathIndices[target.id]=0
+            engine.updateTicks()
+            val traveled=(target.position-before).length()
+            val expected=Reconstitution.sentinel(variant).patrol*ImpulseRules.SLOW_MULTIPLIER*0.016f
+            assertEquals(expected,traveled,0.0001f)
+        }
+    }
 }

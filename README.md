@@ -1,4 +1,4 @@
-# Nano-punk — Reconstitution v0.5.0
+# Nano-punk — Materialization v0.5.1
 
 First-person vector-wireframe immersive RPG for Android. **GOD TECH — NO LIFE.** Restore a continuous world damaged by the nanoplague. The legacy Recovery scenario remains in the engine and tests; the Android entry point now opens Genesis.
 
@@ -117,6 +117,20 @@ java -cp /tmp/nanopunk-districts DistrictsCheck
 mkdir -p /tmp/nanopunk-reconstitution
 javac --release 11 -d /tmp/nanopunk-reconstitution app/src/main/java/com/example/engine/Reconstitution.java tools/ReconstitutionCheck.java
 java -cp /tmp/nanopunk-reconstitution ReconstitutionCheck
+```
+
+## Materialization (0.5.1)
+
+- Default presentation: opaque, color-coded physical wall and floor plates beneath the high-resolution photonic lattice. Unstable matter is still muted violet/graphite; stable regions gain district-specific mineral/industrial/organic color. Actual doorway gaps and unsupported voids remain open. Existing ramps and stair treads/risers receive solid surfaces. Roof ribs, railings, enemies and memory/organic growth remain wire geometry. The floor/wall mesh is derived from the exact same canonical topology as collision; no new geometry blocks the player's traversal.
+- A bounded software reciprocal-depth pass (256-pixel long edge, 256×144 in 16:9) obtains foreground color and occlusion; the bitmap is filtered to the original display. Near-plane clipping keeps walls solid up close. The existing high-resolution lines, enemy meshes, terminal/upgrade outlines, source hearts, wave fronts and impulse wave are clipped into visible runs using that depth layer. Deliberate scan/ping indicators remain able to show hidden targets. Thin occlusion edges can have a small pixel halo due to the low-resolution buffer and conservative coplanar-line tolerance. The material is spatially sampled per plate, not full physically based illumination.
+- Static faces cached and bucketed, fixed primitive raster arrays, single persistent bitmap, no new textures from disk or shader requirements. Tactical console → Diagnostics → MATERIAL toggles between solid and original wireframe for visual comparison and hardware profiling; defaults to solid on a new app session. No additional combat HUD buttons. Actual device FPS and traversal appearance still require handset testing.
+- Preserves original pulse timing. The prior generic-drone regression assumed the original patrol speed; only explicitly authored Fold/Arc/Coil variants now get specialised speeds, and a new Android test checks the exact 35% movement multiplier for all three.
+- Standalone topology/depth tests cover the full deck footprint, authored opening, occlusion draw order, near clipping, visible line fragments, perspective-intersecting planes and bounded portrait/landscape buffers.
+
+```sh
+mkdir -p /tmp/nanopunk-materialization
+javac --release 11 -d /tmp/nanopunk-materialization app/src/main/java/com/example/engine/DistrictPlan.java app/src/main/java/com/example/engine/SurfacePlan.java app/src/main/java/com/example/ui/render/SurfaceRaster.java tools/MaterializationCheck.java
+java -cp /tmp/nanopunk-materialization MaterializationCheck
 ```
 
 ## Design north stars

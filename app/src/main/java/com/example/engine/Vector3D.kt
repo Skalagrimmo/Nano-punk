@@ -128,6 +128,17 @@ class Camera(
         return Point2D(width * 0.5f + x1 / z2 * fov, height * 0.5f - y2 / z2 * fov, z2)
     }
 
+    /** True camera-space position, including vertices behind the near plane. */
+    fun viewInto(vx:Float,vy:Float,vz:Float,out:FloatArray,offset:Int) {
+        updateCache()
+        val tx=vx-x; val ty=vy-y; val tz=vz-z
+        val x1=tx*cosY-tz*sinY
+        val z1=tx*sinY+tz*cosY
+        out[offset]=x1
+        out[offset+1]=ty*cosP-z1*sinP
+        out[offset+2]=ty*sinP+z1*cosP
+    }
+
     /** Primitive projection buffer for the deforming lattice, avoids per-vertex
      * objects. The depth slot is populated even behind the near plane. */
     fun projectCoherentInto(vx:Float,vy:Float,vz:Float,width:Float,height:Float,

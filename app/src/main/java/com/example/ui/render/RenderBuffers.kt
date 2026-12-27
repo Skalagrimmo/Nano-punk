@@ -14,6 +14,7 @@ import com.example.engine.Vector3D
 class RenderBuffers {
     internal val genesisPhotonics = GenesisPhotonics()
     internal val genesisMorph = GenesisMorphRenderer()
+    internal val genesisSurfaces by lazy { GenesisSurfaceRenderer() }
     // Reusable Path instances
     val path1 = Path()
     val path2 = Path()

@@ -29,7 +29,7 @@ import kotlin.math.sqrt
 object Wireframe3DRenderer {
 
     /** A thin directional interference wave, oriented to the shot rather than camera shake. */
-    private fun renderImpulse(ds:DrawScope,engine:GameEngine,w:Float,h:Float) {
+    private fun renderImpulse(ds:DrawScope,engine:GameEngine,w:Float,h:Float,surfaces:GenesisSurfaceRenderer?) {
         if(!engine.isImpulseActive) return
         val progress=(engine.impulseWaveAge/com.example.engine.ImpulseRules.WAVE_DURATION).coerceIn(0f,1f)
         val yaw=engine.impulseYaw; val pitch=engine.impulsePitch
@@ -44,8 +44,11 @@ object Wireframe3DRenderer {
             val b=(i+1)*6.2831853f/28f
             val p1=engine.camera.project(center+right*(cos(a)*radius)+up*(sin(a)*radius),w,h)
             val p2=engine.camera.project(center+right*(cos(b)*radius)+up*(sin(b)*radius),w,h)
-            if(p1!=null && p2!=null) ds.drawLine(CyberCyan.copy(alpha=(1f-progress)*0.85f),
-                Offset(p1.x,p1.y),Offset(p2.x,p2.y),2.5f)
+            if(p1!=null && p2!=null) {
+                val color=CyberCyan.copy(alpha=(1f-progress)*0.85f)
+                if(surfaces!=null) surfaces.drawLine(ds,p1,p2,color,2.5f)
+                else ds.drawLine(color,Offset(p1.x,p1.y),Offset(p2.x,p2.y),2.5f)
+            }
         }
     }
 
@@ -131,8 +134,14 @@ object Wireframe3DRenderer {
         val effGlitch = if(engine.genesisMode) 0f else kotlin.math.max(glitchIntensity, nanobotSignal)
 
         val genesis = engine.genesis
+        val surfaces=if(genesis!=null && engine.solidSurfaces) buffers.genesisSurfaces else null
+        fun worldStroke(a:Point2D,b:Point2D,color:Color,width:Float,jitter:Float=0f) {
+            if(surfaces!=null) surfaces.drawLine(drawScope,a,b,color,width)
+            else drawScope.drawLine(color,Offset(a.x+jitter,a.y),Offset(b.x+jitter,b.y),width)
+        }
         if (genesis != null) {
-            buffers.genesisPhotonics.render(drawScope,engine,time,w,h)
+            surfaces?.render(drawScope,engine,w,h)
+            buffers.genesisPhotonics.render(drawScope,engine,time,w,h,surfaces)
         } else linesToRender.forEach { line ->
             val cx = (line.start.x + line.end.x) * 0.5f
             val cy = (line.start.y + line.end.y) * 0.5f
@@ -331,7 +340,8 @@ object Wireframe3DRenderer {
         if (engine.isDecoyActive) {
             val decoyPos = engine.decoyPosition
             val pCenter = camera.project(decoyPos, w, h)
-            if (pCenter != null && pCenter.depth < 30f) {
+            if (pCenter != null && pCenter.depth < 30f &&
+                (surfaces==null || surfaces.raster.visible(pCenter.x,pCenter.y,pCenter.depth))) {
                 val depthAlpha = (1.0f - (pCenter.depth / 30f)).coerceIn(0.2f, 1.0f)
                 val glitchAlpha = depthAlpha * (0.7f + 0.3f * sin(time * 25f))
                 val decoyColor = if ((time * 8f).toInt() % 2 == 0) CyberCyan else CyberMagenta
@@ -398,12 +408,7 @@ object Wireframe3DRenderer {
                     val ep1 = meshVerts[edge.first]
                     val ep2 = meshVerts[edge.second]
                     if (ep1 != null && ep2 != null) {
-                        drawScope.drawLine(
-                            color = decoyColor.copy(alpha = glitchAlpha),
-                            start = Offset(ep1.x, ep1.y),
-                            end = Offset(ep2.x, ep2.y),
-                            strokeWidth = 2.0f
-                        )
+                        worldStroke(ep1,ep2,decoyColor.copy(alpha=glitchAlpha),2f)
                     }
                 }
 
@@ -424,7 +429,7 @@ object Wireframe3DRenderer {
         level.entities.forEach { entity ->
             if (!entity.active) return@forEach
             if(engine.genesisMode && entity.type==EntityType.DRONE) {
-                buffers.genesisMorph.render(drawScope,camera,entity,w,h)
+                buffers.genesisMorph.render(drawScope,camera,entity,w,h,surfaces?.raster)
                 return@forEach
             }
 
@@ -525,12 +530,7 @@ object Wireframe3DRenderer {
                                 val ep1 = corners[edge.first]
                                 val ep2 = corners[edge.second]
                                 if (ep1 != null && ep2 != null) {
-                                    drawScope.drawLine(
-                                        color = (if (engine.genesisRecord(entity.id)!=null) CyberCyan else CyberAmber).copy(alpha = alpha),
-                                        start = Offset(ep1.x + entityJitterOffset, ep1.y),
-                                        end = Offset(ep2.x + entityJitterOffset, ep2.y),
-                                        strokeWidth = 2f
-                                    )
+                                    worldStroke(ep1,ep2,(if (engine.genesisRecord(entity.id)!=null) CyberCyan else CyberAmber).copy(alpha=alpha),2f,entityJitterOffset)
                                 }
                             }
                         }
@@ -575,12 +575,7 @@ object Wireframe3DRenderer {
                                 val ep1 = oct[edge.first]
                                 val ep2 = oct[edge.second]
                                 if (ep1 != null && ep2 != null) {
-                                    drawScope.drawLine(
-                                        color = CyberGreen.copy(alpha = alpha),
-                                        start = Offset(ep1.x + entityJitterOffset, ep1.y),
-                                        end = Offset(ep2.x + entityJitterOffset, ep2.y),
-                                        strokeWidth = 2.5f
-                                    )
+                                    worldStroke(ep1,ep2,CyberGreen.copy(alpha=alpha),2.5f,entityJitterOffset)
                                 }
                             }
                         }
@@ -728,7 +723,7 @@ object Wireframe3DRenderer {
             }
         }
 
-        if(engine.genesisMode) renderImpulse(drawScope,engine,w,h)
+        if(engine.genesisMode) renderImpulse(drawScope,engine,w,h,surfaces)
 
         // Speed Lines
         val speedFactor = engine.movementVelocity

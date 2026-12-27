@@ -39,6 +39,11 @@ jobs:
           mkdir -p "$RUNNER_TEMP/reconstitution-check"
           javac --release 11 -d "$RUNNER_TEMP/reconstitution-check" app/src/main/java/com/example/engine/Reconstitution.java tools/ReconstitutionCheck.java
           java -cp "$RUNNER_TEMP/reconstitution-check" ReconstitutionCheck
+      - name: Verify standalone Materialization depth and physical surface coverage
+        run: |
+          mkdir -p "$RUNNER_TEMP/materialization-check"
+          javac --release 11 -d "$RUNNER_TEMP/materialization-check" app/src/main/java/com/example/engine/DistrictPlan.java app/src/main/java/com/example/engine/SurfacePlan.java app/src/main/java/com/example/ui/render/SurfaceRaster.java tools/MaterializationCheck.java
+          java -cp "$RUNNER_TEMP/materialization-check" MaterializationCheck
       - uses: gradle/actions/setup-gradle@v4
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
@@ -75,7 +80,7 @@ jobs:
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: Nano-punk-v0.5.0-reconstitution-debug
+          name: Nano-punk-v0.5.1-materialization-debug
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
       - name: Run regression tests

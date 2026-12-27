@@ -149,6 +149,7 @@ class GameEngine(
     // Pause and Debug State
     var isPaused by mutableStateOf(false)
     var isDebugPathDrawing by mutableStateOf(false)
+    var solidSurfaces by mutableStateOf(true)
     var isNoclip by mutableStateOf(false)
     var isInvincible by mutableStateOf(false)
     var isDashing by mutableStateOf(false)
@@ -875,7 +876,9 @@ class GameEngine(
             when (entity.type) {
                 EntityType.DRONE -> {
                     val coherence=genesis?.stabilityAt(entity.position.x,entity.position.z) ?: 0f
-                    val profile=if(genesisMode) Reconstitution.sentinel(entity.morphVariant) else null
+                    // Only explicitly authored Genesis variants get specialised pursuit.
+                    // Generic (variant=-1) entities retain original default speeds.
+                    val profile=if(genesisMode && entity.morphVariant>=0) Reconstitution.sentinel(entity.morphVariant) else null
                     if (genesisMode && coherence>0.95f) {
                         entity.active=false
                         entity.isAlert=false
