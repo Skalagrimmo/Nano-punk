@@ -48,6 +48,11 @@ public final class LatticeLighting {
         c=mix(c,SurfaceRaster.VOID,Math.min(.71f,Math.max(0f,distance)/65f));
         return mix(c,SurfaceRaster.VOID,smooth((distance-46f)/8f));
     }
+    /** The physical underside of a deck is darker. This depends on which
+     * side of the plane the viewer occupies, never on the camera direction. */
+    public static int underside(int color){
+        return mix(color,SurfaceRaster.VOID,.44f);
+    }
     public static int orderedWire(int role,float east,float north){
         if(role==LatticeGuide.GUARD)return 0xffe4ad78; // hazard rim, always warm
         if(role==1)return spectral(0xd3f6ea,0xffdb9e,0xcaf6bb,east,north);

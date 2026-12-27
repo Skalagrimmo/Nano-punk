@@ -97,7 +97,14 @@ public final class LatticeCheck {
         float[] runs=new float[SurfaceRaster.MAX_LINE_FLOATS];
         req(r.line(600,360,6,680,360,6,runs,0)==0,"hidden guide draws through wall");
         req(r.line(600,360,2,680,360,2,runs,0)==4,"visible guide rejected");
-        pass("existing reciprocal-depth pass still occludes guide strokes");
+        req(!LatticeGuide.visibleFrom(LatticeGuide.TRACK,6f+LatticeGuide.LIFT,1.2f),"track visible on ceiling");
+        req(!LatticeGuide.visibleFrom(LatticeGuide.THRESHOLD,12f+LatticeGuide.LIFT,7.2f),"threshold visible from below");
+        req(LatticeGuide.visibleFrom(LatticeGuide.TRACK,6f+LatticeGuide.LIFT,7.2f),"track hidden on walkable face");
+        req(LatticeGuide.visibleFrom(LatticeGuide.GUARD,7f,1.2f),"guard improperly one-sided");
+        int floor=LatticeLighting.face(SurfacePlan.DECK,LatticeLighting.orderedFace(SurfacePlan.DECK,0,0),1,0,.2f,0,3);
+        req(lum(LatticeLighting.underside(floor))<lum(floor)*.70f,"underside still resembles floor");
+        req(LatticeLighting.underside(SurfaceRaster.VOID)==SurfaceRaster.VOID,"underside far fog");
+        pass("reciprocal-depth guide occlusion and one-sided inlays, darker physical underside");
         System.out.println("Lattice checks: "+passed+"/6 PASS");
     }
 }

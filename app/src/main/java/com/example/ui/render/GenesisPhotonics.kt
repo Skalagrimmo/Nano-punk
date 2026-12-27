@@ -131,6 +131,7 @@ internal class GenesisPhotonics {
             val chunk=buckets[key(cx,cz)] ?: continue
             for(e in chunk) {
             if(!lattice && LatticeGuide.added(e.material))continue
+            if(!LatticeGuide.visibleFrom(e.material,e.center.y,camera.y))continue
             val role=if(lattice) e.material else LatticeGuide.classic(e.material)
             val visibility=when(role) {
                 4 -> world.network.life(e.district)

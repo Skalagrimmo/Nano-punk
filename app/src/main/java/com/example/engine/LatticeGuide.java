@@ -75,6 +75,11 @@ public final class LatticeGuide {
     }
     public static boolean isGuide(int role){return role==TRACK||role==THRESHOLD||role==TREAD||role==GUARD;}
     public static boolean added(int role){return role==TRACK||role==THRESHOLD;}
+    // Inlaid face markings are one-sided. The low-resolution depth tolerance
+    // must not reveal a guide from the underside of an elevated floor.
+    public static boolean visibleFrom(int role,float markY,float eyeY){
+        return !added(role)||eyeY>=markY-LIFT;
+    }
     public static int classic(int role){
         if(role==TREAD)return 0;
         if(role==THRESHOLD)return 1;

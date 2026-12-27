@@ -83,7 +83,7 @@ internal class GenesisSurfaceRenderer {
                 val distance=sqrt(dx*dx+dz*dz)
                 val color=if(lattice) LatticeLighting.face(p.kind,face.ordered,coherent,front,light,face.guide,distance)
                     else SurfaceRaster.material(p.district,minOf(p.kind,SurfacePlan.RAMP),coherent,front,light,distance)
-                raster.quad(view,color)
+                raster.quad(view,if(lattice && p.kind==SurfacePlan.DECK && camera.y<p.y) LatticeLighting.underside(color) else color)
             }
         }
         if(bitmaps.isEmpty() || bitmaps[0].width!=raster.width() || bitmaps[0].height!=raster.height()) {
