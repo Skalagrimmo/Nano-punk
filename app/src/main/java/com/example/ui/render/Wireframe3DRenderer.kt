@@ -423,6 +423,10 @@ object Wireframe3DRenderer {
         // 3. Draw Game Entities
         level.entities.forEach { entity ->
             if (!entity.active) return@forEach
+            if(engine.genesisMode && entity.type==EntityType.DRONE) {
+                buffers.genesisMorph.render(drawScope,camera,entity,w,h)
+                return@forEach
+            }
 
             val radius = when (entity.type) {
                 EntityType.FORCEFIELD -> entity.range * 1.5f

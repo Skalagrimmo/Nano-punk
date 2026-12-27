@@ -92,8 +92,17 @@ data class GameEntity(
     var rotationAngle: Float = 0f,
     var isAlert: Boolean = false,
     var stunTimer: Float = 0f,
-    var slowTimer: Float = 0f
-)
+    var slowTimer: Float = 0f,
+    val morphVariant: Int = -1
+) {
+    // Only Genesis drones allocate a pose. Legacy entities keep their old renderer.
+    private var morph: Morphogenesis.State? = null
+    fun morphState(): Morphogenesis.State {
+        morph?.let { return it }
+        val variant=if(morphVariant>=0) morphVariant else Math.floorMod(id.hashCode(),3)
+        return Morphogenesis.State(variant,id.hashCode()).also { morph=it }
+    }
+}
 
 enum class EntityType {
     DRONE,      // Insane floating patrol bot (Spiked procedural octahedron)

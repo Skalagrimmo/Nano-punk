@@ -223,7 +223,7 @@ object GenesisLayout {
             line(l.x-1.2f,y+3f,l.z-1.2f,l.x+1.2f,y+3f,l.z+1.2f,3)
         }
         listOf(Triple(0,24f,24f),Triple(1,16f,2f),Triple(2,4f,18f)).forEachIndexed { i,(floor,x,z) ->
-            level.entities.add(GameEntity("genesis_drone_$i",EntityType.DRONE,Vector3D(x,floor*6f+1.5f,z),range=2.5f,name="Drifting sentinel"))
+            level.entities.add(GameEntity("genesis_drone_$i",EntityType.DRONE,Vector3D(x,floor*6f+1.5f,z),range=2.5f,name="${Morphogenesis.formName(i)} sentinel",morphVariant=i))
         }
         level.entities.add(GameEntity("genesis_core",EntityType.UPGRADE,Vector3D(12f,1f,-24f),1.5f,name="Neural reserve"))
     }

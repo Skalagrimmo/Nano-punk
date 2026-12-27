@@ -852,6 +852,7 @@ class GameEngine(
                         if(!genesisMode) entity.rotationAngle += 0.25f // Legacy glitching spin; Genesis freezes the shape.
                     } else {
                         // Slow timer begins only after the freeze phase is over.
+                        val previousDronePosition=entity.position
                         val slowed=entity.slowTimer>0f
                         if(slowed) entity.slowTimer=(entity.slowTimer-0.016f).coerceAtLeast(0f)
                         entity.rotationAngle += if(slowed) 0.018f else 0.05f
@@ -965,6 +966,12 @@ class GameEngine(
                             }
                         }
                         
+                        // All shape, turn and tension animation uses the same
+                        // simulation clock as locomotion. Stunned branch never advances it.
+                        if(genesisMode) entity.morphState().advance(0.016f,
+                            if(slowed) ImpulseRules.SLOW_MULTIPLIER else 1f,entity.isAlert,
+                            entity.position.x-previousDronePosition.x,
+                            entity.position.z-previousDronePosition.z)
                         // Track player detection alert level
                         if (canSeePlayer) {
                             val d = getDistanceToPlayer(entity.position)

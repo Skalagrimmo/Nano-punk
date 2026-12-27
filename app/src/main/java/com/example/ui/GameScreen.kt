@@ -271,6 +271,7 @@ private fun TacticalConsole(
     onAbility: (() -> Unit) -> Unit
 ) {
     var showDetails by remember { mutableStateOf(false) }
+    var showMorphLab by remember { mutableStateOf(false) }
     var showJournal by remember { mutableStateOf(false) }
     MenuDialog("TACTICAL CONSOLE", onClose) {
         ControlButton("RESUME", CyberGreen, Modifier.fillMaxWidth(), onClick = onClose)
@@ -316,7 +317,12 @@ private fun TacticalConsole(
         if (showDetails) {
             Text("FPS ${engine.fps} | MEM ${engine.currentMemory} MB | ENTITIES ${engine.activeEntityCount}",
                 color = Color.LightGray, fontSize = 12.sp)
-            if(!engine.genesisMode) DebugSwitch("Hybrid renderer", engine.isSpatialOpenWorldMode) { engine.isSpatialOpenWorldMode = it }
+            if(engine.genesisMode) {
+                ControlButton(if(showMorphLab) "HIDE MORPH LAB" else "MORPH LAB",CyberCyan,Modifier.fillMaxWidth()) {
+                    showMorphLab=!showMorphLab
+                }
+                if(showMorphLab) MorphologyLab()
+            } else DebugSwitch("Hybrid renderer", engine.isSpatialOpenWorldMode) { engine.isSpatialOpenWorldMode = it }
             DebugSwitch("Drone paths", engine.isDebugPathDrawing) { engine.isDebugPathDrawing = it }
             DebugSwitch("Noclip", engine.isNoclip) { engine.isNoclip = it }
             DebugSwitch("Invulnerability", engine.isInvincible) { engine.isInvincible = it }

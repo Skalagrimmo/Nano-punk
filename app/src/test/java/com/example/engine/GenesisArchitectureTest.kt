@@ -98,12 +98,27 @@ class GenesisArchitectureTest {
         val target=GameEntity("test_drone",EntityType.DRONE,Vector3D(0f,1.5f,-18f))
         engine.level.entities.add(target)
         engine.camera.x=0f;engine.camera.z=-26f;engine.camera.yaw=0f
+        val pose=target.morphState()
+        repeat(12) { pose.advance(0.016f,1f,true,0.02f,0f) }
+        val mesh=Morphogenesis.Mesh()
+        mesh.build(pose)
+        val frozenMesh=mesh.xyz.clone()
+        val frozenPhase=pose.phase()
+        val frozenCycle=pose.cycle()
+        val frozenAlert=pose.alert()
+        val frozenHeading=pose.heading()
         engine.triggerImpulse()
         val original=target.position;val rotation=target.rotationAngle
         repeat(100){engine.updateTicks()}
         assertEquals(original,target.position)
         assertEquals(rotation,target.rotationAngle,0.001f)
         assertEquals(ImpulseRules.SLOW,target.slowTimer,0.001f)
+        mesh.build(pose)
+        assertArrayEquals("A pulse locks every vertex in world-relative pose",frozenMesh,mesh.xyz,0f)
+        assertEquals(frozenPhase,pose.phase(),0f)
+        assertEquals(frozenCycle,pose.cycle(),0f)
+        assertEquals(frozenAlert,pose.alert(),0f)
+        assertEquals(frozenHeading,pose.heading(),0f)
         repeat(60){engine.updateTicks()}
         assertEquals(0f,target.stunTimer,0.001f)
         assertTrue(target.slowTimer>7.8f)
@@ -111,7 +126,10 @@ class GenesisArchitectureTest {
         engine.dronePaths[target.id]=listOf(Vector3D(1f,1.5f,-18f))
         engine.dronePathIndices[target.id]=0
         val before=target.position
+        val phaseBefore=pose.phase()
         engine.updateTicks()
+        val phaseStep=(pose.phase()-phaseBefore+6.2831853f)%6.2831853f
+        assertEquals(0.016f*ImpulseRules.SLOW_MULTIPLIER*(0.88f+pose.alert()*0.66f),phaseStep,0.00001f)
         val traveled=(target.position-before).length()
         assertTrue(traveled>0f && traveled<=0.011f)
     }

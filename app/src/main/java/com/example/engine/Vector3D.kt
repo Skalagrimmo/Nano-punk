@@ -128,6 +128,23 @@ class Camera(
         return Point2D(width * 0.5f + x1 / z2 * fov, height * 0.5f - y2 / z2 * fov, z2)
     }
 
+    /** Primitive projection buffer for the deforming lattice, avoids per-vertex
+     * objects. The depth slot is populated even behind the near plane. */
+    fun projectCoherentInto(vx:Float,vy:Float,vz:Float,width:Float,height:Float,
+                            out:FloatArray,offset:Int,fov:Float=400f):Boolean {
+        updateCache()
+        val tx=vx-x; val ty=vy-y; val tz=vz-z
+        val x1=tx*cosY-tz*sinY
+        val z1=tx*sinY+tz*cosY
+        val y2=ty*cosP-z1*sinP
+        val z2=ty*sinP+z1*cosP
+        out[offset+2]=z2
+        if(z2<0.1f) return false
+        out[offset]=width*0.5f+x1/z2*fov
+        out[offset+1]=height*0.5f-y2/z2*fov
+        return true
+    }
+
     // Frustum culling sphere intersection check
     fun isSphereInFrustum(
         center: Vector3D,

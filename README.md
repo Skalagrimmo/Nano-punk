@@ -1,4 +1,4 @@
-# Nano-punk — Genesis Photonics v0.3.2
+# Nano-punk — Genesis Morphogenesis v0.3.3
 
 First-person vector-wireframe immersive RPG for Android. **GOD TECH — NO LIFE.** Restore a district damaged by the nanoplague. The legacy Recovery scenario remains in the engine and tests; the Android entry point now opens Genesis.
 
@@ -72,13 +72,28 @@ javac --release 11 -d /tmp/nanopunk-photonics app/src/main/java/com/example/ui/r
 java -cp /tmp/nanopunk-photonics PhotonicsCheck
 ```
 
-The full Android regression suite remains separate. Future work: multi-segment enemy morphing, near-plane segment clipping and broader world streaming.
+The full Android regression suite remains separate. Future work: near-plane segment clipping for the static architecture and broader world streaming.
+
+## Morphogenesis (0.3.3)
+
+- Three original sentinel starting silhouettes: Fold (four angular spine portions), Arc (elongated serpentine arch) and Coil (helical body). All continuously migrate through the same three forms, using nine shared axial stations and six longitudinal ribs, with a staggered diagonal membrane. No displayed hinges, detached pieces or rigid moving sub-meshes.
+- Alert stretches and tensions the lattice gradually; it relaxes gradually afterward. Turns follow the current travel direction with a bounded turn rate. No animation uses wall-clock time.
+- The existing nonlethal pulse freezes phase, morph cycle, alert tension and heading in addition to translation. The cyan frozen geometry thaws into amber at 35% animation and locomotion speed. The existing range, timing, WP, collision, LOS, enemy AI and persistence rules are unchanged. The mesh is a visual envelope; it does not enlarge hit/interaction ranges, and can intersect narrow architecture as drones still use their existing center-based pathfinding.
+- Near model: 54 vertices and 84 lines; far LOD: 30 projected vertices and 48 lines, same underlying mesh. Reused primitive vertex/projection buffers, two batched native line draws per drone, near-plane clipping for enemy edges. No skinning shaders, textures or external assets. Legacy enemies retain their renderer.
+- Optional **Tactical console → Diagnostics → Morph Lab** offers a non-world specimen viewer with three starting shapes and a freeze/slow pulse test. It does not spawn anything in the district, alter progress or add gameplay HUD controls; it is usable even when all hostile drones were neutralized.
+- Independent JVM tests verify one connected lattice in both LODs, distinct forms, continuity and bounds across 48,000 simulated ticks, full freeze, 35% slow recovery and reversible alert tension. The Android regression also asserts that pulse freezes every vertex. Device FPS and narrow-space visual clipping require hardware testing.
+
+```sh
+mkdir -p /tmp/nanopunk-morphogenesis
+javac --release 11 -d /tmp/nanopunk-morphogenesis app/src/main/java/com/example/engine/Morphogenesis.java tools/MorphogenesisCheck.java
+java -cp /tmp/nanopunk-morphogenesis MorphogenesisCheck
+```
 
 ## Design north stars
 
 - World scale and density comparable in spirit to Gothic II, with original geography and architecture.
 - Outlast: oppressive exploration and vulnerability; Observer: perceptual/technological unease; Scorn: unsettling material continuity and architecture. Use these as broad atmosphere references, never duplicate their assets, maps, characters, or particular sequences.
-- Lighting and color express nanomaterial structure (Photonics 0.3.2). Enemies should morph a continuous wireframe through multiple flexible segments without visible hinges (future Morphogenesis iteration).
+- Lighting and color express nanomaterial structure (Photonics 0.3.2). Enemies morph a continuous wireframe through multiple flexible segments without visible hinges (Morphogenesis 0.3.3).
 - Defensive pulse projector is the sole ranged combat tool. Encounters emphasize movement, timing, observation and restoring the world instead of weapon escalation.
 
 ## Next
