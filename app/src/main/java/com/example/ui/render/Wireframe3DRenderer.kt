@@ -73,6 +73,44 @@ object Wireframe3DRenderer {
         }
     }
 
+    /** A thin directional interference wave, oriented to the shot rather than camera shake. */
+    private fun renderImpulse(ds:DrawScope,engine:GameEngine,w:Float,h:Float) {
+        if(!engine.isImpulseActive) return
+        val progress=(engine.impulseWaveAge/com.example.engine.ImpulseRules.WAVE_DURATION).coerceIn(0f,1f)
+        val yaw=engine.impulseYaw; val pitch=engine.impulsePitch
+        val forward=com.example.engine.ImpulseRules.direction(yaw,pitch)
+        val right=Vector3D(cos(yaw),0f,-sin(yaw))
+        val up=Vector3D(-sin(yaw)*sin(pitch),cos(pitch),-cos(yaw)*sin(pitch))
+        val d=0.9f+progress*(engine.impulseWaveRange-0.9f)
+        val radius=d*0.46f
+        val center=engine.impulseOrigin+forward*d
+        for(i in 0 until 28) {
+            val a=i*6.2831853f/28f
+            val b=(i+1)*6.2831853f/28f
+            val p1=engine.camera.project(center+right*(cos(a)*radius)+up*(sin(a)*radius),w,h)
+            val p2=engine.camera.project(center+right*(cos(b)*radius)+up*(sin(b)*radius),w,h)
+            if(p1!=null && p2!=null) ds.drawLine(CyberCyan.copy(alpha=(1f-progress)*0.85f),
+                Offset(p1.x,p1.y),Offset(p2.x,p2.y),2.5f)
+        }
+    }
+
+    /** Small original abstract emitter; no conventional muzzle flash or damage marker. */
+    private fun renderProjector(ds:DrawScope,engine:GameEngine,w:Float,h:Float) {
+        val scale=minOf(w,h)*0.13f
+        val recoil=if(engine.isImpulseActive) sin(engine.impulseWaveAge/com.example.engine.ImpulseRules.WAVE_DURATION*3.14159f)*0.18f else 0f
+        val anchor=Offset(w*0.56f,h+scale*(0.14f+recoil))
+        fun p(x:Float,y:Float)=anchor+Offset(x*scale,y*scale)
+        val main=if(engine.canPulse || engine.isImpulseActive) CyberCyan else CyberAmber.copy(alpha=0.62f)
+        val contour=listOf(p(-0.44f,0f),p(-0.31f,-0.65f),p(-0.12f,-1.0f),p(0.17f,-1.10f),p(0.36f,-0.68f),p(0.50f,0f))
+        for(i in 0 until contour.lastIndex) ds.drawLine(main.copy(alpha=0.72f),contour[i],contour[i+1],1.5f)
+        ds.drawLine(main,p(-0.31f,-0.65f),p(0.36f,-0.68f),1.5f)
+        ds.drawLine(main,p(-0.12f,-1.0f),p(0.17f,-1.10f),2f)
+        ds.drawLine(main,p(-0.18f,-0.68f),p(-0.08f,0f),1f)
+        ds.drawLine(main,p(0.24f,-0.68f),p(0.30f,0f),1f)
+        val ring=p(0.03f,-0.86f)
+        ds.drawCircle(main.copy(alpha=if(engine.isImpulseActive) 1f else 0.56f),scale*0.12f,ring,style=Stroke(1.5f))
+    }
+
     fun renderScene(
         drawScope: DrawScope,
         engine: GameEngine,
@@ -451,7 +489,7 @@ object Wireframe3DRenderer {
                     when (entity.type) {
                         EntityType.DRONE -> {
                             val isStunned = entity.stunTimer > 0f
-                            val droneColor = if (isStunned) CyberAmber else CyberRed
+                            val droneColor = if (isStunned) CyberCyan else if (entity.slowTimer>0f) CyberAmber else CyberRed
                             val rad = if(engine.genesisMode) 0.62f else scaleFactor * 0.4f
 
                             val cosA = cos(entity.rotationAngle)
@@ -494,7 +532,7 @@ object Wireframe3DRenderer {
                                 val topPt = camera.project(topPos, w, h)
                                 if (topPt != null) {
                                     drawScope.drawCircle(
-                                        color = CyberAmber.copy(alpha = alpha * 0.85f),
+                                        color = (if(engine.genesisMode) CyberCyan else CyberAmber).copy(alpha = alpha * 0.85f),
                                         radius = scaleFactor * 0.35f,
                                         center = Offset(topPt.x, topPt.y),
                                         style = Stroke(
@@ -731,9 +769,11 @@ object Wireframe3DRenderer {
             }
         }
 
+        if(engine.genesisMode) renderImpulse(drawScope,engine,w,h)
+
         // Speed Lines
         val speedFactor = engine.movementVelocity
-        if (speedFactor > 0.1f) {
+        if (speedFactor > 0.1f && (!engine.genesisMode || engine.isDashing)) {
             val numSpeedLines = (speedFactor * 12).toInt().coerceIn(1, 15)
             for (i in 0 until numSpeedLines) {
                 val speedSeed = time * (15f + i * 3f)
@@ -754,5 +794,6 @@ object Wireframe3DRenderer {
                 )
             }
         }
+        if(engine.genesisMode) renderProjector(drawScope,engine,w,h)
     }
 }

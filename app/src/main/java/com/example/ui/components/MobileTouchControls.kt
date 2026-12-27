@@ -83,18 +83,27 @@ fun MobileTouchControls(
                 engine.gameTime // Camera position is mutable; refresh range on simulation ticks.
                 engine.getTargetEntityInRange()
             } }
-            if (target != null) {
-                ControlButton(
-                    label = when {
-                        target?.type==EntityType.ELEVATOR -> "LIFT"
-                        engine.genesisSource(target?.id.orEmpty())!=null -> "SOURCE"
-                        engine.genesisRecord(target?.id.orEmpty())!=null -> "READ"
-                        else -> "USE"
-                    },
-                    color = CyberAmber,
-                    modifier = Modifier.width(88.dp).testTag("action_override_button"),
-                    onClick = onUse
-                )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (target != null) {
+                    ControlButton(
+                        label = when {
+                            target?.type==EntityType.ELEVATOR -> "LIFT"
+                            engine.genesisSource(target?.id.orEmpty())!=null -> "SOURCE"
+                            engine.genesisRecord(target?.id.orEmpty())!=null -> "READ"
+                            else -> "USE"
+                        },
+                        color = CyberAmber,
+                        modifier = Modifier.width(74.dp).testTag("action_override_button"),
+                        onClick = onUse
+                    )
+                }
+                if(engine.genesisMode) {
+                    ControlButton(
+                        if(engine.impulseCooldown>0f) "${kotlin.math.ceil(engine.impulseCooldown).toInt()}S" else "PULSE",
+                        CyberCyan, Modifier.width(74.dp).testTag("pulse_button"),
+                        enabled=engine.canPulse,onClick=engine::triggerImpulse
+                    )
+                }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ControlButton("SCAN", CyberCyan, Modifier.width(60.dp).testTag("scanner_sweep_button"), onClick = onScan)

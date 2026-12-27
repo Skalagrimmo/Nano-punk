@@ -1,0 +1,118 @@
+package com.example.engine
+
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import kotlin.math.atan2
+import kotlin.math.ceil
+import kotlin.math.abs
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk=[28])
+class GenesisArchitectureTest {
+    @Test fun allThreeConnectorsClimbAndDescendContinuouslyWithoutLifts() {
+        for(c in GenesisTraversal.connectors) {
+            val engine=GameEngine(true)
+            val start=c.point(-0.5f)
+            engine.currentFloorIndex=c.lower
+            engine.camera.x=start.x; engine.camera.z=start.z
+            engine.camera.y=c.lower*6f+1.2f
+            engine.camera.yaw=atan2(c.ux,c.uz)
+            assertFalse(GenesisLayout.isBlocked(start.x,start.z,c.lower))
+            assertFalse(GenesisLayout.isBlocked(c.x1,c.z1,c.upper))
+            var observedIntermediate=false
+            var previous=engine.camera.y
+            val steps=ceil((c.length+1.0f)/0.15f).toInt()
+            repeat(steps) {
+                engine.movePlayer(1f,0f)
+                val y=engine.camera.y
+                assertTrue("Camera elevation jumped on ${c.id}",abs(y-previous)<0.20f)
+                if(y>c.lower*6f+1.5f && y<c.upper*6f+0.9f) {
+                    observedIntermediate=true
+                    assertNotNull(engine.activeConnectorId)
+                    assertNull("No interacting through intermediate floors",engine.getTargetEntityInRange())
+                }
+                previous=y
+            }
+            assertTrue("Never entered ${c.id}",observedIntermediate)
+            assertEquals(c.upper,engine.currentFloorIndex)
+            assertEquals(c.upper*6f+1.2f,engine.camera.y,0.001f)
+            assertNull(engine.activeConnectorId)
+            repeat(steps+2) { engine.movePlayer(-1f,0f) }
+            assertEquals(c.lower,engine.currentFloorIndex)
+            assertEquals(c.lower*6f+1.2f,engine.camera.y,0.001f)
+            assertNull(engine.activeConnectorId)
+        }
+    }
+
+    @Test fun sideEntryCannotTeleportAndRailRejectsExitIntoAir() {
+        val c=GenesisTraversal.connectors.first()
+        val middle=c.point(c.length/2)
+        val outside=c.point(c.length/2,c.halfWidth+0.3f)
+        val fromGround=GenesisTraversal.step(c.lower,null,outside.x,outside.z,middle.x,middle.z)
+        assertTrue(fromGround==null || fromGround.connector==null)
+        assertNull(GenesisTraversal.step(c.lower,c.id,middle.x,middle.z,outside.x,outside.z))
+        val engine=GameEngine(true)
+        val start=c.point(-0.5f)
+        engine.camera.x=start.x; engine.camera.z=start.z
+        engine.camera.yaw=atan2(c.ux,c.uz)
+        engine.triggerDash()
+        assertEquals(c.id,engine.activeConnectorId)
+        assertTrue(engine.camera.y>1.2f)
+        val before=engine.camera.y
+        repeat(30) { engine.movePlayer(0f,1f) }
+        assertTrue(abs(c.lateral(engine.camera.x,engine.camera.z))<=c.halfWidth-0.25f+0.001f)
+        assertEquals(before,engine.camera.y,0.01f)
+    }
+
+    @Test fun pulseIsDirectionalAndDoesNotHitAcrossWallsOrDecks() {
+        val engine=GameEngine(true)
+        engine.level.entities.filter{ it.type==EntityType.DRONE }.forEach{it.active=false}
+        engine.camera.x=0f; engine.camera.z=-26f; engine.camera.y=1.2f; engine.camera.yaw=0f
+        fun add(id:String,x:Float,y:Float,z:Float)=GameEntity(id,EntityType.DRONE,Vector3D(x,y,z)).also{engine.level.entities.add(it)}
+        val ahead=add("ahead",0f,1.5f,-18f)
+        val side=add("side",8f,1.5f,-26f)
+        val behind=add("behind",0f,1.5f,-30f)
+        val above=add("above",0f,7.5f,-14f)
+        val distant=add("distant",0f,1.5f,0f)
+        assertTrue(engine.canPulse)
+        engine.triggerImpulse()
+        assertEquals(88,engine.willpower)
+        assertTrue(ahead.active)
+        assertEquals(ImpulseRules.FREEZE,ahead.stunTimer,0.001f)
+        assertEquals(ImpulseRules.SLOW,ahead.slowTimer,0.001f)
+        for(e in listOf(side,behind,above,distant)) assertEquals(0f,e.stunTimer,0.001f)
+        assertFalse(engine.canPulse)
+        engine.triggerImpulse()
+        assertEquals(88,engine.willpower)
+        assertFalse(ImpulseRules.clearWalls(Vector3D(-24f,1f,-16f),Vector3D(-24f,1.5f,-12f),0))
+        assertTrue(ImpulseRules.clearWalls(Vector3D(0f,1f,-26f),Vector3D(0f,1.5f,-18f),0))
+    }
+
+    @Test fun afterFreezeDroneIsAliveAndSlowForEightSeconds() {
+        val engine=GameEngine(true)
+        engine.level.entities.filter{it.type==EntityType.DRONE}.forEach{it.active=false}
+        engine.isInvincible=true
+        val target=GameEntity("test_drone",EntityType.DRONE,Vector3D(0f,1.5f,-18f))
+        engine.level.entities.add(target)
+        engine.camera.x=0f;engine.camera.z=-26f;engine.camera.yaw=0f
+        engine.triggerImpulse()
+        val original=target.position;val rotation=target.rotationAngle
+        repeat(100){engine.updateTicks()}
+        assertEquals(original,target.position)
+        assertEquals(rotation,target.rotationAngle,0.001f)
+        assertEquals(ImpulseRules.SLOW,target.slowTimer,0.001f)
+        repeat(60){engine.updateTicks()}
+        assertEquals(0f,target.stunTimer,0.001f)
+        assertTrue(target.slowTimer>7.8f)
+        assertTrue(target.active)
+        engine.dronePaths[target.id]=listOf(Vector3D(1f,1.5f,-18f))
+        engine.dronePathIndices[target.id]=0
+        val before=target.position
+        engine.updateTicks()
+        val traveled=(target.position-before).length()
+        assertTrue(traveled>0f && traveled<=0.011f)
+    }
+}

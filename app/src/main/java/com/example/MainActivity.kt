@@ -128,6 +128,10 @@ class MainActivity : ComponentActivity() {
                 return true
             }
             // Gamepad Button X / Key F: Trigger radar sensor scanner sweep
+            KeyEvent.KEYCODE_BUTTON_R1, KeyEvent.KEYCODE_R -> {
+                gameEngine.triggerImpulse()
+                return true
+            }
             KeyEvent.KEYCODE_BUTTON_X, KeyEvent.KEYCODE_F -> {
                 AudioSynth.playSound(SoundType.SCANNER)
                 gameEngine.recoverPlayerPosition()

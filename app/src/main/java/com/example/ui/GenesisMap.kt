@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.engine.GameEngine
 import com.example.engine.GenesisLayout
+import com.example.engine.GenesisTraversal
 import com.example.ui.components.ControlButton
 
 /** Offline district overview: deck contours, lift links, restored areas, and player.
@@ -50,6 +51,12 @@ fun GenesisMap(engine: GameEngine, modifier: Modifier = Modifier) {
                 }
             }
             for(wall in GenesisLayout.walls.filter { it.floor==floor }) drawLine(Color.LightGray,p(wall.x1,wall.z1),p(wall.x2,wall.z2),2f)
+            for(c in GenesisTraversal.connectors.filter { it.lower==floor || it.upper==floor }) {
+                val a=c.point(0f); val b=c.point(c.length)
+                drawLine(CyberMagenta.copy(alpha=0.75f),p(a.x,a.z),p(b.x,b.z),4.dp.toPx())
+                val landing=if(floor==c.lower) a else b
+                drawCircle(CyberMagenta,3.dp.toPx(),p(landing.x,landing.z))
+            }
             for(lift in GenesisLayout.lifts.filter { it.floor==floor }) {
                 val at=p(lift.x,lift.z)
                 drawRect(CyberCyan,at-Offset(4.dp.toPx(),4.dp.toPx()),Size(8.dp.toPx(),8.dp.toPx()),style=Stroke(2f))
@@ -58,6 +65,6 @@ fun GenesisMap(engine: GameEngine, modifier: Modifier = Modifier) {
                 drawCircle(CyberAmber,3.dp.toPx(),p(log.x,log.z))
             if(floor==engine.currentFloorIndex) drawCircle(Color.White,4.dp.toPx(),p(engine.camera.x,engine.camera.z))
         }
-        Text("White: you  ·  Cyan: lift  ·  Green: restored  ·  Amber: recovered log",color=Color.LightGray,fontSize=11.sp)
+        Text("White: you  ·  Cyan: lift  ·  Pink: stairs/ramp  ·  Green: restored  ·  Amber: log",color=Color.LightGray,fontSize=11.sp)
     }
 }

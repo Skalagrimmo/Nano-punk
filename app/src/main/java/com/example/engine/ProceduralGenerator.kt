@@ -91,7 +91,8 @@ data class GameEntity(
     var patrolDir: Int = 1,
     var rotationAngle: Float = 0f,
     var isAlert: Boolean = false,
-    var stunTimer: Float = 0f
+    var stunTimer: Float = 0f,
+    var slowTimer: Float = 0f
 )
 
 enum class EntityType {

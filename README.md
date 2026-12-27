@@ -1,4 +1,4 @@
-# Nano-punk — Genesis v0.3.0
+# Nano-punk — Genesis Architecture v0.3.1
 
 First-person vector-wireframe immersive RPG for Android. **GOD TECH — NO LIFE.** Restore a district damaged by the nanoplague. The legacy Recovery scenario remains in the engine and tests; the Android entry point now opens Genesis.
 
@@ -48,6 +48,22 @@ The Kotlin Canvas implementation is the Android runtime. `rust_engine/` is an **
 - Source IDs and read records are saved in Android SharedPreferences. Reopening the app or respawning restores completed waves; player position, upgrades and transient AI state are not saved in this slice.
 - Existing mobile touch controls retained; global camera jitter and screen grid disabled in Genesis, local architecture moves subtly until stabilized.
 - Legacy Recovery mode remains in source/tests and in the untouched `audit/recovery` branch. Experimental hybrid renderer is disabled for Genesis because it does not use the same collision layout.
+
+## Architecture & impulse projector (0.3.1)
+
+- Three walkable bidirectional connections in addition to lifts: west service ramp, east maintenance stairs, crown access stairs. The player moves continuously in elevation; step geometry is visible but the camera height is smoothed. Rails enforce physical edges. Uphill/downhill movement and dash use the same traversal rule.
+- Authored interior partitions, ceiling ribs, lift shafts, two new route/equipment records. The map marks the selectable decks plus stairs and ramps, and the existing source/journal save schema is unchanged.
+- The Genesis projector is an explicitly **nonlethal** directed impulse, not a damaging gun. Initial tuning: 18 m range, ~26° cone, 12 WP, 4 s cooldown, 2.5 s frozen then 8 s walking at 35% of normal speed. Aim before firing. Same-level walls block impulse. Existing EMP upgrade levels increase range and both status durations; Recovery keeps its original EMP surge.
+- PULSE button with cooldown, a compact original wireframe emitter and an expanding directional wave. SCAN and DASH remain. Gamepad R1 or keyboard R also activates pulse.
+- Regression tests cover actual traversal up and down all three connectors, rails, dash, line of sight, pulse direction, cooldown, and post-freeze slowdown.
+- Limitations: NPC pathfinding remains deck-local and drones do not traverse the new ramps yet. No new district streaming or photonics system in this iteration.
+
+## Design north stars
+
+- World scale and density comparable in spirit to Gothic II, with original geography and architecture.
+- Outlast: oppressive exploration and vulnerability; Observer: perceptual/technological unease; Scorn: unsettling material continuity and architecture. Use these as broad atmosphere references, never duplicate their assets, maps, characters, or particular sequences.
+- Lighting and color should express nanomaterial structure (future Photonics iteration). Enemies should morph a continuous wireframe through multiple flexible segments without visible hinges (future Morphogenesis iteration).
+- Defensive pulse projector is the sole ranged combat tool. Encounters emphasize movement, timing, observation and restoring the world instead of weapon escalation.
 
 ## Next
 

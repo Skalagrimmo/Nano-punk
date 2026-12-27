@@ -123,9 +123,9 @@ fun UpgradeMatrixDialog(
                 Spacer(modifier = Modifier.height(6.dp))
 
                 UpgradeNodeItem(
-                    title = "EMP SURGE CAPACITOR",
+                    title = if(engine.genesisMode) "IMPULSE CAPACITOR" else "EMP SURGE CAPACITOR",
                     code = "EMP-03",
-                    description = "+25% EMP shockwave radius & +30% nanobot stun duration",
+                    description = if(engine.genesisMode) "+2 m range, +0.5 s freeze, +1 s slowed recovery per level" else "+25% EMP shockwave radius & +30% nanobot stun duration",
                     level = engine.upgradeEmpLevel,
                     accentColor = CyberAmber,
                     canAfford = engine.naniteCoresEarned >= 1 && engine.upgradeEmpLevel < 3,

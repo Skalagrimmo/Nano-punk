@@ -221,7 +221,8 @@ private fun CompactHud(engine: GameEngine, modifier: Modifier = Modifier) {
                 Box(Modifier.fillMaxWidth((engine.willpower / 100f).coerceIn(0f, 1f)).fillMaxHeight()
                     .background(if (engine.willpower < 25) CyberRed else CyberCyan, RoundedCornerShape(2.dp)))
             }
-            Text("F${engine.currentFloorIndex}", color = Color.LightGray, fontSize = 12.sp)
+            Text(if(engine.activeConnector!=null) "F${engine.activeConnector!!.lower}↔F${engine.activeConnector!!.upper}" else "F${engine.currentFloorIndex}",
+                color = Color.LightGray, fontSize = 12.sp)
         }
         if (engine.isDetected || engine.alertProgress > 0.5f) {
             Text("ALERT ${engine.alertProgress.toInt()}%", color = CyberRed, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
@@ -279,7 +280,7 @@ private fun TacticalConsole(
         }
         engine.genesis?.let { world ->
             Text("Sources restored: ${world.activatedCount}/${world.totalSources}",color=CyberGreen,fontSize=14.sp)
-            Text("Find a source. Follow the signal and recovered logs. Lifts connect levels.",color=Color.LightGray,fontSize=13.sp)
+            Text("Find a source. Follow the signals and recovered logs. Lifts, stairs and service ramps connect decks.",color=Color.LightGray,fontSize=13.sp)
             ControlButton(if(showJournal) "HIDE JOURNAL" else "JOURNAL [${world.journal.size}]",CyberCyan,Modifier.fillMaxWidth()) {
                 showJournal=!showJournal
             }
@@ -301,7 +302,9 @@ private fun TacticalConsole(
                 onAbility(engine::triggerDecoyHologram)
             }
         }
-        ControlButton("EMP · ALL WP (MIN 15)", CyberAmber, Modifier.fillMaxWidth(), engine.willpower >= 15) {
+        if(engine.genesisMode) {
+            Text("Pulse projector: 12 WP · freeze 2.5 s · slowed recovery 8 s. Aim before firing.",color=Color.LightGray,fontSize=12.sp)
+        } else ControlButton("EMP · ALL WP (MIN 15)", CyberAmber, Modifier.fillMaxWidth(), engine.willpower >= 15) {
             onAbility(engine::triggerWillpowerSurge)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

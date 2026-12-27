@@ -229,6 +229,27 @@ class GameEngine(
     var isSpatialOpenWorldMode by mutableStateOf(false)
     var spatialTelemetry by mutableStateOf(com.example.spatial.SpatialTelemetry())
     var currentFloorIndex by mutableStateOf(0)
+    var activeConnectorId by mutableStateOf<String?>(null)
+        private set
+    val activeConnector get() = GenesisTraversal.connectors.firstOrNull { it.id==activeConnectorId }
+
+    // Genesis uses one directional, nonlethal pulse instead of a ranged damage weapon.
+    var impulseCooldown by mutableFloatStateOf(0f)
+        private set
+    var impulseWaveAge by mutableFloatStateOf(0f)
+        private set
+    var impulseWaveRange by mutableFloatStateOf(18f)
+        private set
+    var impulseOrigin by mutableStateOf(Vector3D(0f,0f,0f))
+        private set
+    var impulseYaw by mutableFloatStateOf(0f)
+        private set
+    var impulsePitch by mutableFloatStateOf(0f)
+        private set
+    val isImpulseActive get() = impulseWaveAge>0f
+    val canPulse get() = genesisMode && impulseCooldown<=0f && willpower>=ImpulseRules.COST &&
+        !isPaused && !isGameOver && activeTerminal==null
+
     
     // Pathfinding & AI Systems
     private val pathfinders = mutableMapOf<Int, DijkstraPathfinder>()
@@ -522,6 +543,10 @@ class GameEngine(
         terminalUnlockedMessage = ""
         gameCompleted = false
         currentFloorIndex = 0
+        activeConnectorId=null
+        impulseCooldown=0f
+        impulseWaveAge=0f
+        impulseWaveRange=ImpulseRules.BASE_RANGE
         isSurgeActive = false
         surgeRadius = 0f
         surgeStunCount = 0
@@ -574,6 +599,14 @@ class GameEngine(
         if (isNoclip) {
             camera.x = newX
             camera.z = newZ
+            if(genesisMode) {
+                activeConnectorId=null
+                camera.y=currentFloorY+1.2f
+            }
+        } else if(genesisMode) {
+            // Real continuous elevation and rail/edge collision, shared by dash.
+            tryGenesisStep(newX,camera.z)
+            tryGenesisStep(camera.x,newZ)
         } else {
             // Wall & Bounds Collision detection
             if (genesisMode || (newX in -19.5f..19.5f && newZ in -19.5f..19.5f)) {
@@ -593,6 +626,17 @@ class GameEngine(
             AudioSynth.playSound(SoundType.FOOTSTEP)
             lastFootstepTime = now
         }
+    }
+
+    private fun tryGenesisStep(x:Float,z:Float): Boolean {
+        if(kotlin.math.abs(x-camera.x)+kotlin.math.abs(z-camera.z)<0.00001f) return true
+        val surface=GenesisTraversal.step(currentFloorIndex,activeConnectorId,camera.x,camera.z,x,z) ?: return false
+        camera.x=x
+        camera.z=z
+        camera.y=surface.height+1.2f
+        currentFloorIndex=surface.floor
+        activeConnectorId=surface.connector
+        return true
     }
 
     fun rotateCamera(deltaYaw: Float, deltaPitch: Float) {
@@ -616,6 +660,7 @@ class GameEngine(
             if (level.isBlocked(lift.x,lift.z,destY)) return
             setMovementInput(0f,0f)
             currentFloorIndex=lift.destination
+            activeConnectorId=null
             camera.x=lift.x; camera.z=lift.z; camera.y=destY+1.2f
             lastPositionX=camera.x; lastPositionZ=camera.z
             stationaryRecoveryPosX=camera.x; stationaryRecoveryPosZ=camera.z
@@ -675,6 +720,7 @@ class GameEngine(
 
     // Check interaction ranges
     fun getTargetEntityInRange(): GameEntity? {
+        if(genesisMode && activeConnectorId!=null) return null
         val currentFloorY = level.floorHeights[currentFloorIndex]
         return level.entities.asSequence().filter {
             it.active && (it.type == EntityType.TERMINAL || it.type == EntityType.ELEVATOR) &&
@@ -740,6 +786,9 @@ class GameEngine(
         }
 
         if (!genesisMode) worldGenerationPlugin.update(camera.x, camera.z, this)
+        if(impulseCooldown>0f) impulseCooldown=(impulseCooldown-0.016f).coerceAtLeast(0f)
+        if(impulseWaveAge>0f) impulseWaveAge=if(impulseWaveAge+0.016f>=ImpulseRules.WAVE_DURATION) 0f else impulseWaveAge+0.016f
+
         genesis?.let { world ->
             world.tick(0.016f)
             if (world.allSettled && !districtSettled) {
@@ -800,10 +849,12 @@ class GameEngine(
                         entity.stunTimer = (entity.stunTimer - 0.016f).coerceAtLeast(0f)
                         entity.isAlert = false
                         dronePaths.remove(entity.id)
-                        entity.rotationAngle += 0.25f // Glitching rapid spin
+                        if(!genesisMode) entity.rotationAngle += 0.25f // Legacy glitching spin; Genesis freezes the shape.
                     } else {
-                        // Slowly oscillate rotation angle for drone rendering
-                        entity.rotationAngle += 0.05f
+                        // Slow timer begins only after the freeze phase is over.
+                        val slowed=entity.slowTimer>0f
+                        if(slowed) entity.slowTimer=(entity.slowTimer-0.016f).coerceAtLeast(0f)
+                        entity.rotationAngle += if(slowed) 0.018f else 0.05f
                         
                         val droneFloorIndex = getFloorIndexFromY(entity.position.y)
                         val playerPos = Vector3D(camera.x, camera.y, camera.z)
@@ -903,7 +954,7 @@ class GameEngine(
                                 dronePathIndices[entity.id] = activePathIndex + 1
                             } else {
                                 // Nanobots travel faster when alert/detecting the player
-                                val speed = if (entity.isAlert) 3.2f else 1.8f
+                                val speed = (if (entity.isAlert) 3.2f else 1.8f) * (if(slowed) ImpulseRules.SLOW_MULTIPLIER else 1f)
                                 val step = speed * 0.016f
                                 val ratio = (step / dist).coerceAtMost(1.0f)
                                 entity.position = Vector3D(
@@ -1052,6 +1103,7 @@ class GameEngine(
             if (isNoclip) {
                 camera.x = targetX
                 camera.z = targetZ
+                if(genesisMode) { activeConnectorId=null; camera.y=currentFloorY+1.2f }
             } else {
                 val startX = camera.x
                 val startZ = camera.z
@@ -1060,7 +1112,9 @@ class GameEngine(
                     val ratio = step.toFloat() / steps
                     val stepX = startX + dx * ratio
                     val stepZ = startZ + dz * ratio
-                    if (!checkWallCollision(stepX, stepZ, currentFloorY) && (genesisMode || (stepX in -19.5f..19.5f && stepZ in -19.5f..19.5f))) {
+                    if(genesisMode) {
+                        if(!tryGenesisStep(stepX,stepZ)) break
+                    } else if (!checkWallCollision(stepX, stepZ, currentFloorY) && stepX in -19.5f..19.5f && stepZ in -19.5f..19.5f) {
                         camera.x = stepX
                         camera.z = stepZ
                     } else {
@@ -1077,7 +1131,36 @@ class GameEngine(
         }
     }
 
+    fun triggerImpulse() {
+        if(!canPulse || !spendWillpower(ImpulseRules.COST.toFloat())) return
+        impulseOrigin=Vector3D(camera.x,camera.y,camera.z)
+        impulseYaw=camera.yaw
+        impulsePitch=camera.pitch
+        impulseWaveRange=ImpulseRules.BASE_RANGE+upgradeEmpLevel*2f
+        impulseWaveAge=0.001f
+        impulseCooldown=ImpulseRules.COOLDOWN
+        val aim=ImpulseRules.direction(impulseYaw,impulsePitch)
+        val floor=currentFloorIndex
+        var hits=0
+        for(entity in level.entities) {
+            if(!entity.active || entity.type!=EntityType.DRONE || getFloorIndexFromY(entity.position.y)!=floor) continue
+            if(!ImpulseRules.inCone(impulseOrigin,aim,entity.position,impulseWaveRange)) continue
+            // Trace against authored walls, not radar detection distance. Open air is not a wall.
+            if(!ImpulseRules.clearWalls(impulseOrigin,entity.position,floor)) continue
+            entity.stunTimer=maxOf(entity.stunTimer,ImpulseRules.FREEZE+upgradeEmpLevel*0.5f)
+            entity.slowTimer=maxOf(entity.slowTimer,ImpulseRules.SLOW+upgradeEmpLevel*1f)
+            entity.isAlert=false
+            dronePaths.remove(entity.id)
+            dronePathIndices.remove(entity.id)
+            hits++
+        }
+        triggerMenuHaptic(0.55f)
+        AudioSynth.playSound(SoundType.REBOOT)
+        notifyPlayer(if(hits>0) "PULSE · $hits STALLED" else "PULSE", "Freeze followed by slow recovery")
+    }
+
     fun triggerWillpowerSurge() {
+        if(genesisMode) { triggerImpulse(); return }
         if (isGameOver || gameCompleted || isPaused || activeTerminal != null) return
         if (willpower < 15) {
             triggerMenuHaptic(0.3f)

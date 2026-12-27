@@ -37,10 +37,14 @@ object GenesisLayout {
         GenesisWall(0,-28f,-14f,-22f,-14f), GenesisWall(0,-18f,-14f,-12f,-14f),
         GenesisWall(0,-12f,-14f,-12f,-7f), GenesisWall(0,-12f,-3f,-12f,4f),
         // Industrial service hall and central spine with open passages.
-        GenesisWall(0,8f,-20f,26f,-20f), GenesisWall(0,26f,-20f,26f,-6f),
+        GenesisWall(0,8f,-20f,23f,-20f), GenesisWall(0,26f,-20f,26f,-6f),
         GenesisWall(0,8f,-20f,8f,-13f), GenesisWall(0,8f,-9f,8f,-6f),
         GenesisWall(0,8f,-6f,14f,-6f), GenesisWall(0,18f,-6f,26f,-6f),
         GenesisWall(0,-7f,13f,-7f,22f), GenesisWall(0,7f,13f,7f,22f),
+        // Offset interior partitions, leaving doors and two independent routes.
+        GenesisWall(0,-26f,-2f,-23f,-2f), GenesisWall(0,-19f,-2f,-14f,-2f),
+        GenesisWall(0,9f,-13f,14f,-13f), GenesisWall(0,17f,-13f,21f,-13f),
+        GenesisWall(0,15f,-19f,15f,-16f),
         // Mezzanine maintenance compartments, leaving skybridge connections open.
         GenesisWall(1,-24f,-5f,-12f,-5f), GenesisWall(1,-24f,-5f,-24f,2f),
         GenesisWall(1,12f,11f,24f,11f), GenesisWall(1,24f,1f,24f,11f),
@@ -62,9 +66,13 @@ object GenesisLayout {
         GenesisRecord("log_archive","Registry fragment",0,-20f,0f,
             "We stopped counting citizens and started counting atoms. The west lift beyond the courtyard still connects to the upper terraces."),
         GenesisRecord("log_service","Service route bulletin",0,18f,-12f,
-            "Both the western and eastern lifts reach the same mezzanine. The skybridge is still traversable, but the edges are not."),
+            "Both the western and eastern lifts reach the same mezzanine. The eastern service stair starts at the south wall; the west ramp is another route. The skybridge edges are not traversable."),
         GenesisRecord("log_bridge","Technician's recording",1,-2f,6f,
-            "The Conduit Source is on the eastern terrace. The narrow north causeway leads to a second lift and the Crown."),
+            "The Conduit Source is on the eastern terrace. The narrow north causeway leads to the Crown lift or the stair that rises from the central bridge."),
+        GenesisRecord("log_ramp","Service architect",0,-10f,-26f,
+            "The west incline is still intact. Walk to the raised terrace without switching decks at a lift. Keep within the rails."),
+        GenesisRecord("log_pulse","Carrier equipment note",0,5f,-25f,
+            "The pulse projector does not destroy a swarm. Aim into its path, release a short interference wave, then escape while its geometry reforms."),
         GenesisRecord("log_crown","Last gardener",2,-14f,23f,
             "When the lattice is quiet, watch the ground. We left dormant seeds in the old terraces. The towers were never meant to be empty.")
     )
@@ -114,7 +122,13 @@ object GenesisLayout {
                                 val a=i.toFloat()/n; val b=(i+1f)/n
                                 val ax=x+(xx-x)*a; val az=z+(zz-z)*a
                                 val bx=x+(xx-x)*b; val bz=z+(zz-z)*b
-                                if (decks.none { it.contains((ax+bx)/2f+nx,(az+bz)/2f+nz) }) {
+                                val mx=(ax+bx)/2f; val mz=(az+bz)/2f
+                                val connectorOpening=GenesisTraversal.connectors.any { c ->
+                                    (c.lower==floor || c.upper==floor) &&
+                                    c.along(mx,mz) in -0.3f..(c.length+0.3f) &&
+                                    kotlin.math.abs(c.lateral(mx,mz)) < c.halfWidth+1.4f
+                                }
+                                if (!connectorOpening && decks.none { it.contains(mx+nx,mz+nz) }) {
                                     line(ax,y+1f,az,bx,y+1f,bz,3); line(ax,y,az,ax,y+1f,az,3)
                                 }
                             }
@@ -135,6 +149,50 @@ object GenesisLayout {
                 if(i<n) {
                     val u=(i+1f)/n; line(x,y,z,x1+(x2-x1)*u,y+4f,z1+(z2-z1)*u,3)
                 }
+            }
+        }
+        for(c in GenesisTraversal.connectors) {
+            val steps=if(c.stairs) 24 else ceil(c.length/1.4f).toInt()
+            val width=c.halfWidth
+            for(i in 0 until steps) {
+                val a=c.length*i/steps
+                val b=c.length*(i+1)/steps
+                val h0=c.height(a); val h1=c.height(b)
+                // Treads and risers are explicit wire geometry. Player height follows a
+                // smoothed incline across the steps rather than jolting the camera.
+                for(side in listOf(-width,width)) {
+                    if(c.stairs) {
+                        segment(c.point(a,side,h0),c.point(b,side,h0),3)
+                        segment(c.point(b,side,h0),c.point(b,side,h1),3)
+                    } else segment(c.point(a,side),c.point(b,side),3)
+                    segment(c.point(a,side,h0+1f),c.point(b,side,h1+1f),3)
+                    if(i%3==0) segment(c.point(a,side,h0),c.point(a,side,h0+1f),3)
+                }
+                segment(c.point(b,-width,h1),c.point(b,width,h1),0)
+            }
+            // Reinforced landing frame at each end.
+            for(d in listOf(0f,c.length)) {
+                for(side in listOf(-width,width)) segment(c.point(d,side),c.point(d,side,c.height(d)+2.5f),1)
+                segment(c.point(d,-width,c.height(d)+2.5f),c.point(d,width,c.height(d)+2.5f),1)
+            }
+        }
+        // Roofs/wire ceiling ribs provide genuine enclosed rooms without making
+        // the entire district one repeated flat floor. Roofs avoid stair shafts.
+        fun roof(x1:Float,z1:Float,x2:Float,z2:Float,y:Float) {
+            for(x in x1.toInt()..x2.toInt() step 3) line(x.toFloat(),y,z1,x.toFloat(),y,z2,3)
+            for(z in z1.toInt()..z2.toInt() step 3) line(x1,y,z.toFloat(),x2,y,z.toFloat(),3)
+            line(x1,y,z1,x2,y,z1,3); line(x2,y,z1,x2,y,z2,3)
+            line(x2,y,z2,x1,y,z2,3); line(x1,y,z2,x1,y,z1,3)
+        }
+        roof(-28f,-14f,-12f,4f,4f)
+        roof(8f,-20f,21f,-6f,4f)
+        roof(-24f,-5f,-12f,4f,10f)
+        roof(12f,1f,24f,11f,10f)
+        roof(-7f,19f,7f,27f,16f)
+        for(l in lifts.filter { it.floor<it.destination }) {
+            val y0=l.floor*6f; val y1=l.destination*6f
+            for(dx in listOf(-1.3f,1.3f)) for(dz in listOf(-1.3f,1.3f)) {
+                line(l.x+dx,y0,l.z+dz,l.x+dx,y1+3f,l.z+dz,3)
             }
         }
         for (s in sources) {

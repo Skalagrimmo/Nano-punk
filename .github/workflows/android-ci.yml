@@ -47,7 +47,7 @@ jobs:
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: Nano-punk-v0.3.0-genesis-debug
+          name: Nano-punk-v0.3.1-architecture-debug
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
       - name: Run regression tests
