@@ -25,14 +25,12 @@ data class GenesisSurface(val floor: Int, val height: Float, val connector: Stri
 
 object GenesisTraversal {
     const val playerRadius=0.25f
-    val connectors=listOf(
-        GenesisConnector("west_ramp","West service ramp",0,1,-10.5f,-25f,-10.5f,-7f,1.5f,false),
-        GenesisConnector("east_stairs","East maintenance stair",0,1,24.5f,-24f,24.5f,-7f,1.25f,true),
-        GenesisConnector("crown_stairs","Crown access stair",1,2,2.3f,3f,2.3f,16.5f,1.3f,true),
-        GenesisConnector("foundry_ramp","Foundry intake incline",0,1,42f,-11f,56f,-11f,1.5f,false),
-        GenesisConnector("nursery_ramp","Nursery root ramp",0,1,-17f,50f,-17f,66f,1.5f,false),
-        GenesisConnector("nursery_stairs","Canopy gallery stair",1,2,16f,58f,16f,74f,1.4f,true)
-    )
+    val connectors=DistrictPlan.connectors().map { c ->
+        GenesisConnector(c.id,c.label,c.lower,c.upper,c.x0,c.z0,c.x1,c.z1,c.halfWidth,c.stairs)
+    }
+
+    private fun landingApron(c:GenesisConnector,x:Float,z:Float):Boolean =
+        DistrictPlan.supported(x,z,c.upper) && !DistrictPlan.wallBlocked(x,z,c.upper,playerRadius)
 
     /** Entry only from the matching end/deck. A player cannot enter a ramp through a side
      * or walk out into air; a move that is refused leaves the entire previous pose intact. */
@@ -43,8 +41,13 @@ object GenesisTraversal {
             if(abs(current.lateral(x,z))>current.halfWidth-playerRadius) return null
             if(d<=0f || d>=current.length) {
                 val end=if(d<=0f) current.lower else current.upper
-                if(GenesisLayout.isBlocked(x,z,end,playerRadius)) return null
-                return GenesisSurface(end,end*6f)
+                if(!GenesisLayout.isBlocked(x,z,end,playerRadius)) return GenesisSurface(end,end*6f)
+                // The exact top seam is adjacent to the shaft. The ramp still
+                // supports the player's trailing radius until its centre is
+                // far enough onto the real landing. Never invent a platform.
+                if(d>=current.length && d<=current.length+playerRadius+0.001f &&
+                    landingApron(current,x,z)) return onConnector(current,d)
+                return null
             }
             return onConnector(current,d)
         }
@@ -56,9 +59,13 @@ object GenesisTraversal {
             val old=c.along(fromX,fromZ)
             val next=c.along(x,z)
             val side=abs(c.lateral(x,z))
+            // Descending must take ownership of the trailing-radius apron
+            // before ordinary deck collision would stop us at the hole's lip.
+            if(floor==c.upper && side<=c.halfWidth-playerRadius &&
+                old>=c.length-0.001f && next<old && next>=0f && next<=c.length+playerRadius+0.001f &&
+                (next<c.length || landingApron(c,x,z))) return onConnector(c,next)
             if(next in 0f..c.length && side<=c.halfWidth-playerRadius) {
-                if((floor==c.lower && old<=0.08f && next>old) ||
-                    (floor==c.upper && old>=c.length-0.08f && next<old)) return onConnector(c,next)
+                if(floor==c.lower && old<=0.08f && next>old) return onConnector(c,next)
                 // At the foot of the incline, its physical structure blocks side entry.
                 if(floor==c.lower && c.height(next)-floor*6f<2.0f) return null
             }

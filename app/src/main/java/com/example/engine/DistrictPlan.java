@@ -1,5 +1,8 @@
 package com.example.engine;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * Authored, continuous world footprint. Absolute X/Z in metres; three decks
  * separated by six metres. Collision, rendering and maps consume this plan.
@@ -11,7 +14,7 @@ public final class DistrictPlan {
     public static final int SPAN=MAX-MIN+1;
 
     // x1,z1,x2,z2. Shared boundaries are traversable, unsupported gaps are not.
-    private static final float[][][] DECKS={
+    private static final float[][][] RAW_DECKS={
         {
             {-32,-32,32,32}, {32,-5,40,5}, {40,-28,96,28},
             {-5,32,5,40}, {-28,40,28,96}
@@ -30,7 +33,7 @@ public final class DistrictPlan {
         }
     };
     // Walls per floor, same absolute ordered endpoints as the original district.
-    private static final float[][][] WALLS={
+    private static final float[][][] RAW_WALLS={
         {
             {-28,-14,-28,4},{-28,4,-12,4},{-28,-14,-22,-14},{-18,-14,-12,-14},
             {-12,-14,-12,-7},{-12,-3,-12,4},
@@ -59,6 +62,98 @@ public final class DistrictPlan {
             {-19,59,-12,59},{-19,72,-19,80},{12,59,19,59},{19,72,19,80}
         }
     };
+    /** Connector geometry is canonical here, consumed by movement, collision,
+     * A*, map and both render modes. Each upper deck has a real open shaft
+     * from the lower end of the connector through its top landing seam. */
+    public static final class ConnectorSpec {
+        public final String id,label;
+        public final int lower,upper;
+        public final float x0,z0,x1,z1,halfWidth,length,ux,uz;
+        public final boolean stairs;
+        ConnectorSpec(String id,String label,int lower,int upper,float x0,float z0,float x1,float z1,float halfWidth,boolean stairs){
+            this.id=id;this.label=label;this.lower=lower;this.upper=upper;this.x0=x0;this.z0=z0;this.x1=x1;this.z1=z1;
+            this.halfWidth=halfWidth;this.stairs=stairs;
+            length=(float)Math.hypot(x1-x0,z1-z0);ux=(x1-x0)/length;uz=(z1-z0)/length;
+            if(x0!=x1&&z0!=z1)throw new IllegalArgumentException("shaft partition requires axis-aligned connector");
+        }
+        public float[] shaft(){
+            float clearance=halfWidth+0.10f;
+            return new float[]{Math.min(x0,x1)-Math.abs(uz)*clearance,Math.min(z0,z1)-Math.abs(ux)*clearance,
+                Math.max(x0,x1)+Math.abs(uz)*clearance,Math.max(z0,z1)+Math.abs(ux)*clearance};
+        }
+    }
+    private static final ConnectorSpec[] CONNECTORS={
+        new ConnectorSpec("west_ramp","West service ramp",0,1,-10.5f,-25f,-10.5f,-7f,1.5f,false),
+        new ConnectorSpec("east_stairs","East maintenance stair",0,1,24.5f,-24f,24.5f,-7f,1.25f,true),
+        new ConnectorSpec("crown_stairs","Crown access stair",1,2,2.3f,3f,2.3f,16.5f,1.3f,true),
+        new ConnectorSpec("foundry_ramp","Foundry intake incline",0,1,42f,-11f,56f,-11f,1.5f,false),
+        new ConnectorSpec("nursery_ramp","Nursery root ramp",0,1,-17f,50f,-17f,66f,1.5f,false),
+        new ConnectorSpec("nursery_stairs","Canopy gallery stair",1,2,16f,58f,16f,74f,1.4f,true)
+    };
+    public static ConnectorSpec[] connectors(){return CONNECTORS.clone();}
+    /** Subtract rectangle interiors; shared edges remain closed landing seams.
+     * The result also eliminates overlapping coplanar deck faces (z-fighting).
+     */
+    private static void rect(List<float[]> out,float x1,float z1,float x2,float z2){
+        if(x2-x1>0.00001f&&z2-z1>0.00001f)out.add(new float[]{x1,z1,x2,z2});
+    }
+    private static List<float[]> subtract(List<float[]> in,float[] cut){
+        List<float[]> out=new ArrayList<>();
+        for(float[] p:in){
+            float x1=Math.max(p[0],cut[0]),z1=Math.max(p[1],cut[1]);
+            float x2=Math.min(p[2],cut[2]),z2=Math.min(p[3],cut[3]);
+            if(x2<=x1||z2<=z1){out.add(p);continue;}
+            rect(out,p[0],p[1],x1,p[3]);rect(out,x2,p[1],p[2],p[3]);
+            rect(out,x1,p[1],x2,z1);rect(out,x1,z2,x2,p[3]);
+        }
+        return out;
+    }
+    private static float[][][] buildDecks(){
+        float[][][] result=new float[FLOORS][][];
+        for(int f=0;f<FLOORS;f++){
+            List<float[]> unique=new ArrayList<>();
+            for(float[] raw:RAW_DECKS[f]){
+                List<float[]> pieces=new ArrayList<>();pieces.add(raw);
+                for(ConnectorSpec c:CONNECTORS)if(c.upper==f)pieces=subtract(pieces,c.shaft());
+                for(float[] existing:unique)pieces=subtract(pieces,existing);
+                unique.addAll(pieces);
+            }
+            result[f]=unique.toArray(new float[0][]);
+        }
+        return result;
+    }
+    /** Remove unsupported wall portions crossing a shaft, not its jambs. */
+    private static List<float[]> cutWall(List<float[]> in,float[] cut){
+        List<float[]> out=new ArrayList<>();
+        for(float[] w:in){
+            boolean vertical=w[0]==w[2];int along=vertical?1:0,side=vertical?0:1;
+            float s=w[side];
+            if(s<=cut[side]||s>=cut[side+2]){out.add(w);continue;}
+            float lo=Math.max(w[along],cut[along]),hi=Math.min(w[along+2],cut[along+2]);
+            if(hi<=lo){out.add(w);continue;}
+            if(w[along]<lo){float[] a=w.clone();a[along+2]=lo;out.add(a);}
+            if(hi<w[along+2]){float[] b=w.clone();b[along]=hi;out.add(b);}
+        }
+        return out;
+    }
+    private static float[][][] buildWalls(){
+        float[][][] result=new float[FLOORS][][];
+        for(int f=0;f<FLOORS;f++){
+            List<float[]> walls=new ArrayList<>();
+            for(float[] raw:RAW_WALLS[f])walls.add(raw);
+            for(ConnectorSpec c:CONNECTORS)if(c.upper==f)walls=cutWall(walls,c.shaft());
+            result[f]=walls.toArray(new float[0][]);
+        }
+        return result;
+    }
+    private static final float[][][] DECKS=buildDecks(),WALLS=buildWalls();
+    public static float[][] originalDecks(int floor){return copy(RAW_DECKS[floor]);}
+    public static boolean shaftInterior(float x,float z,int floor){
+        for(ConnectorSpec c:CONNECTORS)if(c.upper==floor){
+            float[] s=c.shaft();if(x>s[0]&&x<s[2]&&z>s[1]&&z<s[3])return true;
+        }
+        return false;
+    }
     // Snapshot copies are only needed once when authoring renderer geometry.
     private static float[][] copy(float[][] data) {
         float[][] out=new float[data.length][];
@@ -75,6 +170,10 @@ public final class DistrictPlan {
     public static boolean blocked(float x,float z,int floor,float radius) {
         if(!supported(x,z,floor)||!supported(x-radius,z,floor)||!supported(x+radius,z,floor)||
            !supported(x,z-radius,floor)||!supported(x,z+radius,floor))return true;
+        return wallBlocked(x,z,floor,radius);
+    }
+    public static boolean wallBlocked(float x,float z,int floor,float radius){
+        if(floor<0||floor>=FLOORS)return true;
         final float rr=radius*radius;
         for(float[] w:WALLS[floor]) {
             float dx=x-Math.max(w[0],Math.min(w[2],x));

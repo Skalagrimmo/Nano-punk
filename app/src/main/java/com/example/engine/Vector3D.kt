@@ -25,6 +25,7 @@ class Camera(
     var pitch: Float = 0f, // vertical rotation in radians
     var isQuantumStabilized: Boolean = true
 ) {
+    private val frustum=ViewFrustum()
     private var cachedYaw = Float.NaN
     private var cachedPitch = Float.NaN
     private var cosY = 0f
@@ -179,18 +180,8 @@ class Camera(
         val y2 = ty * cosP - z1 * sinP
         val z2 = ty * sinP + z1 * cosP
 
-        // Near plane check (with sphere radius)
-        if (z2 < 0.1f - radius) return false
-
-        // Compute frustum slopes (half-width / half-height at depth 1)
-        val slopeX = width / (2f * fov)
-        val slopeY = height / (2f * fov)
-
-        // Sphere-plane intersection checks in camera space
-        if (kotlin.math.abs(x1) > slopeX * z2 + radius) return false
-        if (kotlin.math.abs(y2) > slopeY * z2 + radius) return false
-
-        return true
+        frustum.configure(width,height,fov)
+        return frustum.intersects(x1,y2,z2,radius)
     }
 }
 

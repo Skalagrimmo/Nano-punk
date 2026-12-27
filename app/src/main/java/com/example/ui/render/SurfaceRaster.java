@@ -16,7 +16,10 @@ public final class SurfaceRaster {
     private float sx,sy,screenW,screenH;
     private float[] depth=new float[0];
     private int[] color=new int[0];
-    private final float[] clip=new float[18], projected=new float[18];
+    // Convex quad has <=9 geometric corners after clipping. Reserve
+    // additional slots for vertices exactly on multiple clipping planes.
+    private final float[] clipA=new float[48],clipB=new float[48],projected=new float[48];
+    private float slopeX,slopeY;
     private float lo,hi;
     public int width(){return width;}
     public int height(){return height;}
@@ -29,29 +32,47 @@ public final class SurfaceRaster {
             width=w;height=h;depth=new float[w*h];color=new int[w*h];
         }
         sx=width/screenW;sy=height/screenH;
+        slopeX=screenW/800f;slopeY=screenH/800f;
         Arrays.fill(depth,0f);Arrays.fill(color,VOID);
     }
-    /** Clip the convex quad at the near plane, then triangulate its polygon. */
-    public void quad(float[] view,int rgb){
-        int n=0;
-        for(int i=0;i<4;i++){
-            int a=i*3,b=((i+1)&3)*3;
-            float za=view[a+2],zb=view[b+2];
-            if(za>=NEAR){
-                clip[n++]=view[a];clip[n++]=view[a+1];clip[n++]=za;
-            }
-            if((za>=NEAR)!=(zb>=NEAR)){
-                float t=(NEAR-za)/(zb-za);
-                clip[n++]=view[a]+(view[b]-view[a])*t;
-                clip[n++]=view[a+1]+(view[b+1]-view[a+1])*t;
-                clip[n++]=NEAR;
-            }
+    private float plane(float x,float y,float z,int side){
+        switch(side){
+            case 0:return z-NEAR;
+            case 1:return x+z*slopeX;
+            case 2:return z*slopeX-x;
+            case 3:return y+z*slopeY;
+            default:return z*slopeY-y;
         }
-        if(n<9)return;
+    }
+    /** Clip to the full view pyramid in camera space before perspective
+     * division. Side clipping avoids huge near-camera triangles and unstable
+     * edge arithmetic; reciprocal depth remains perspective-correct. */
+    public void quad(float[] view,int rgb){
+        float[] in=clipA,out=clipB;
+        System.arraycopy(view,0,in,0,12);
+        int n=12;
+        for(int side=0;side<5;side++){
+            int k=0;
+            for(int a=0;a<n;a+=3){
+                int b=(a+3)%n;
+                float da=plane(in[a],in[a+1],in[a+2],side),db=plane(in[b],in[b+1],in[b+2],side);
+                if(da>=0){
+                    out[k++]=in[a];out[k++]=in[a+1];out[k++]=in[a+2];
+                }
+                if((da>=0)!=(db>=0)){
+                    float t=da/(da-db);
+                    out[k++]=in[a]+(in[b]-in[a])*t;
+                    out[k++]=in[a+1]+(in[b+1]-in[a+1])*t;
+                    out[k++]=in[a+2]+(in[b+2]-in[a+2])*t;
+                }
+            }
+            if(k<9)return;
+            float[] tmp=in;in=out;out=tmp;n=k;
+        }
         for(int i=0;i<n;i+=3){
-            float q=1f/clip[i+2];
-            projected[i]=width*0.5f+clip[i]*q*400f*sx;
-            projected[i+1]=height*0.5f-clip[i+1]*q*400f*sy;
+            float q=1f/Math.max(NEAR,in[i+2]);
+            projected[i]=Math.max(0,Math.min(width,width*0.5f+in[i]*q*400f*sx));
+            projected[i+1]=Math.max(0,Math.min(height,height*0.5f-in[i+1]*q*400f*sy));
             projected[i+2]=q;
         }
         for(int i=3;i+3<n;i+=3)triangle(0,i,i+3,rgb|0xff000000);
@@ -93,7 +114,9 @@ public final class SurfaceRaster {
             int k=y*width+start;
             float q=aq+dqdx*(start+0.5f-ax)+dqdy*(py-ay);
             for(int x=start;x<=end;x++,k++,q+=dqdx){
-                if(q>depth[k]){depth[k]=q;color[k]=rgb;}
+                // Equal or almost equal coplanar depths retain the first
+                // submitted material instead of changing due to float noise.
+                if(q>depth[k]+Math.max(1e-8f,depth[k]*1e-5f)){depth[k]=q;color[k]=rgb;}
             }
         }
     }
@@ -166,6 +189,10 @@ public final class SurfaceRaster {
         if(kind==3)c=mix(c,0x98795c,0.16f); // supported ramps read differently from ordinary deck tiles
         c=mix(c,0xe4ba83,Math.max(0,front)*0.28f);
         c=mix(c,0xbbe6d8,Math.max(0,light)*0.12f);
-        return mix(c,VOID,Math.min(0.72f,Math.max(0,distance)/65f));
+        // Radial fog reaches the exact background before distance culling.
+        // Turning the camera cannot change the base exposure of a plate.
+        c=mix(c,VOID,Math.min(0.72f,Math.max(0,distance)/65f));
+        float fade=Math.max(0f,Math.min(1f,(distance-46f)/8f));
+        return mix(c,VOID,fade*fade*(3f-2f*fade));
     }
 }

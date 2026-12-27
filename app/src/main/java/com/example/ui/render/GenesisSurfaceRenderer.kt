@@ -61,7 +61,11 @@ internal class GenesisSurfaceRenderer {
     private val sample=PhotonField.Sample()
     private val radii=FloatArray(GenesisLayout.sources.size)
     private val limits=FloatArray(radii.size) { GenesisLayout.sources[it].radius }
-    private var bitmap:Bitmap?=null
+    // HWUI can consume a recorded frame asynchronously. Rotate a small ring
+    // of explicitly opaque bitmaps instead of rewriting the image most
+    // recently submitted to the GPU (older Mali drivers are sensitive to this).
+    private var bitmaps=emptyArray<Bitmap>()
+    private var bufferIndex=0
     private val rect=RectF()
     private val imagePaint=Paint(Paint.FILTER_BITMAP_FLAG)
     private val linePaint=Paint(Paint.ANTI_ALIAS_FLAG).apply { style=Paint.Style.STROKE }
@@ -72,12 +76,12 @@ internal class GenesisSurfaceRenderer {
         val camera=engine.camera
         raster.begin(w,h)
         for(i in radii.indices) radii[i]=world.radius(GenesisLayout.sources[i].id)
-        val reach=PhotonField.DRAW_DISTANCE+8f
+        val reach=PhotonField.DRAW_DISTANCE+16f
         for(cx in cell(camera.x-reach)..cell(camera.x+reach)) for(cz in cell(camera.z-reach)..cell(camera.z+reach)) {
             for(face in chunks[key(cx,cz)] ?: continue) {
                 val p=face.panel
                 val dx=p.x-camera.x;val dz=p.z-camera.z
-                val max=PhotonField.DRAW_DISTANCE+p.radius
+                val max=PhotonField.DRAW_DISTANCE+8f+p.radius
                 if(dx*dx+dz*dz>max*max || !camera.isSphereInFrustum(face.center,p.radius,w,h)) continue
                 for(i in 0 until 12 step 3) camera.viewInto(p.xyz[i],p.xyz[i+1],p.xyz[i+2],view,i)
                 if(view[2]<SurfaceRaster.NEAR && view[5]<SurfaceRaster.NEAR && view[8]<SurfaceRaster.NEAR && view[11]<SurfaceRaster.NEAR) continue
@@ -86,16 +90,18 @@ internal class GenesisSurfaceRenderer {
                 val coherent=maxOf(sample.coherence,regional)
                 val light=maxOf(sample.emission,world.network.carrierAt(p.x,p.z)*0.34f)
                 val front=minOf(sample.front,1f-PhotonField.smooth((coherent-0.65f)/0.35f))
-                val depth=(view[2]+view[5]+view[8]+view[11])*0.25f
-                raster.quad(view,SurfaceRaster.material(p.district,p.kind,coherent,front,light,depth))
+                val distance=sqrt(dx*dx+dz*dz)
+                raster.quad(view,SurfaceRaster.material(p.district,p.kind,coherent,front,light,distance))
             }
         }
-        var b=bitmap
-        if(b==null || b.width!=raster.width() || b.height!=raster.height()) {
-            b=Bitmap.createBitmap(raster.width(),raster.height(),Bitmap.Config.ARGB_8888)
-            bitmap=b
+        if(bitmaps.isEmpty() || bitmaps[0].width!=raster.width() || bitmaps[0].height!=raster.height()) {
+            bitmaps=Array(3) {
+                Bitmap.createBitmap(raster.width(),raster.height(),Bitmap.Config.ARGB_8888).apply { setHasAlpha(false) }
+            }
+            bufferIndex=0
         }
-        val frameBitmap=requireNotNull(b)
+        val frameBitmap=bitmaps[bufferIndex]
+        bufferIndex=(bufferIndex+1)%bitmaps.size
         frameBitmap.setPixels(raster.pixels(),0,raster.width(),0,0,raster.width(),raster.height())
         rect.set(0f,0f,w,h)
         ds.drawContext.canvas.nativeCanvas.drawBitmap(frameBitmap,null,rect,imagePaint)

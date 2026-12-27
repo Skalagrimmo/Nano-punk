@@ -142,34 +142,61 @@ object GenesisLayout {
             for (deck in decks) {
                 with(deck) {
                     // Grid cells and perimeter; upper walkways have visible rails and piers.
-                    for (x in x1.toInt()..x2.toInt() step 4) line(x.toFloat(),y,z1,x.toFloat(),y,z2)
-                    for (z in z1.toInt()..z2.toInt() step 4) line(x1,y,z.toFloat(),x2,y,z.toFloat())
+                    // A cut shaft can have fractional edges; never round a
+                    // grid line out of its physical rectangle into the shaft.
+                    for (x in (ceil(x1/4f).toInt()*4)..x2.toInt() step 4) if(x.toFloat()<=x2) line(x.toFloat(),y,z1,x.toFloat(),y,z2)
+                    for (z in (ceil(z1/4f).toInt()*4)..z2.toInt() step 4) if(z.toFloat()<=z2) line(x1,y,z.toFloat(),x2,y,z.toFloat())
                     line(x1,y,z1,x2,y,z1); line(x2,y,z1,x2,y,z2)
                     line(x2,y,z2,x1,y,z2); line(x1,y,z2,x1,y,z1)
                     if (floor > 0) {
-                        for (x in listOf(x1,x2)) for (z in listOf(z1,z2)) line(x,0f,z,x,y,z,3)
                         // Rails only where the neighboring position has no supporting deck.
                         fun rail(x: Float,z: Float,xx: Float,zz: Float,nx: Float,nz: Float) {
-                            val n=ceil(sqrt((xx-x)*(xx-x)+(zz-z)*(zz-z))/4f).toInt().coerceAtLeast(1)
-                            for (i in 0 until n) {
-                                val a=i.toFloat()/n; val b=(i+1f)/n
-                                val ax=x+(xx-x)*a; val az=z+(zz-z)*a
-                                val bx=x+(xx-x)*b; val bz=z+(zz-z)*b
-                                val mx=(ax+bx)/2f; val mz=(az+bz)/2f
-                                val connectorOpening=GenesisTraversal.connectors.any { c ->
-                                    (c.lower==floor || c.upper==floor) &&
-                                    c.along(mx,mz) in -0.3f..(c.length+0.3f) &&
-                                    kotlin.math.abs(c.lateral(mx,mz)) < c.halfWidth+1.4f
+                            // Fine boundary classification, merged contiguous runs.
+                            // A top landing only opens its own mouth, not the
+                            // long sides of the stairwell on the upper floor.
+                            val n=ceil(sqrt((xx-x)*(xx-x)+(zz-z)*(zz-z))/0.75f).toInt().coerceAtLeast(1)
+                            var start=-1
+                            fun finish(end:Int) {
+                                if(start<0)return
+                                val a=start.toFloat()/n;val b=end.toFloat()/n
+                                val ax=x+(xx-x)*a;val az=z+(zz-z)*a
+                                val bx=x+(xx-x)*b;val bz=z+(zz-z)*b
+                                line(ax,y+1f,az,bx,y+1f,bz,3)
+                                for(j in start..end step 4) {
+                                    val t=j.toFloat()/n;val px=x+(xx-x)*t;val pz=z+(zz-z)*t
+                                    line(px,y,pz,px,y+1f,pz,3)
                                 }
-                                if (!connectorOpening && decks.none { it.contains(mx+nx,mz+nz) }) {
-                                    line(ax,y+1f,az,bx,y+1f,bz,3); line(ax,y,az,ax,y+1f,az,3)
-                                }
+                                start=-1
                             }
+                            for (i in 0 until n) {
+                                val t=(i+0.5f)/n
+                                val mx=x+(xx-x)*t;val mz=z+(zz-z)*t
+                                val connectorOpening=GenesisTraversal.connectors.any { c ->
+                                    val at=c.along(mx,mz)
+                                    ((c.lower==floor && kotlin.math.abs(at)<0.15f) ||
+                                      (c.upper==floor && kotlin.math.abs(at-c.length)<0.15f)) &&
+                                    kotlin.math.abs(c.lateral(mx,mz))<=c.halfWidth+0.12f
+                                }
+                                val edge=!connectorOpening && !DistrictPlan.supported(mx+nx,mz+nz,floor)
+                                if(edge && start<0)start=i
+                                if(!edge && start>=0)finish(i)
+                            }
+                            finish(n)
                         }
                         rail(x1,z1,x2,z1,0f,-0.3f); rail(x2,z1,x2,z2,0.3f,0f)
                         rail(x2,z2,x1,z2,0f,0.3f); rail(x1,z2,x1,z1,-0.3f,0f)
                     }
                 }
+            }
+        }
+        // Structural piers belong to original decks, not every sub-rectangle
+        // created by clipping a shaft or removing coplanar overlap.
+        for(floor in 1 until DistrictPlan.FLOORS) for(deck in DistrictPlan.originalDecks(floor)) {
+            for(x in listOf(deck[0],deck[2])) for(z in listOf(deck[1],deck[3])) {
+                if(GenesisTraversal.connectors.none { c ->
+                    c.lower<floor && c.along(x,z) in -0.2f..(c.length+0.2f) &&
+                        kotlin.math.abs(c.lateral(x,z))<=c.halfWidth+0.2f
+                }) line(x,0f,z,x,floor*6f,z,3)
             }
         }
         for (wall in walls) with(wall) {

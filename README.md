@@ -1,4 +1,4 @@
-# Nano-punk — Materialization v0.5.1
+# Nano-punk — Clearance v0.5.2
 
 First-person vector-wireframe immersive RPG for Android. **GOD TECH — NO LIFE.** Restore a continuous world damaged by the nanoplague. The legacy Recovery scenario remains in the engine and tests; the Android entry point now opens Genesis.
 
@@ -131,6 +131,18 @@ java -cp /tmp/nanopunk-reconstitution ReconstitutionCheck
 mkdir -p /tmp/nanopunk-materialization
 javac --release 11 -d /tmp/nanopunk-materialization app/src/main/java/com/example/engine/DistrictPlan.java app/src/main/java/com/example/engine/SurfacePlan.java app/src/main/java/com/example/ui/render/SurfaceRaster.java tools/MaterializationCheck.java
 java -cp /tmp/nanopunk-materialization MaterializationCheck
+```
+
+## Clearance (0.5.2)
+
+- All six ramp/stair specifications now live in the canonical Java district plan. Their exact-width upper-deck shafts are physically cut from the authored footprint and overlapping wall fragments; collision, A*, map, opaque plates and wire outline consume the same non-overlapping deck sections. The lower tread/ramp joins an actual top landing. A short player-radius apron ensures seamless crossing in both directions without allowing entry from the upper side of a shaft. Shaft-side rails and original piers are generated without putting split-deck piers across the ramp.
+- Fix three plausible causes of the reported flashing squares: eliminate overlapping coplanar deck interiors, use correct normalized sphere/side-plane culling, clip quads against the near and all four side planes before projection. Very close reciprocal-depth ties keep their first material. Radial fog reaches the background before range culling; no plate brightness change just from rotating the view. The software image is explicitly opaque and rotates among three low-res bitmaps to avoid mutating the most recently submitted HWUI frame on older devices. Pixel dimensions remain bounded at 256 on the long side. Hardware-specific flicker is not asserted fixed until tested on the original handset.
+- Standalone tests verify six full-width shaft clearances, all 49 nonoverlapping sections against the original union minus shafts, no solid plate over a shaft, proper side-plane culling, 180 rotating portrait/landscape views with no uncovered pixels on tiled surfaces, stable depth ties and far fog. Android tests also exercise all six climb/descent paths and landing seam ownership. Source IDs, journal, and checkpoint schema unchanged. Lifts remain instant transfers, not physical lift shafts.
+
+```sh
+mkdir -p /tmp/nanopunk-shafts
+javac --release 11 -d /tmp/nanopunk-shafts app/src/main/java/com/example/engine/DistrictPlan.java app/src/main/java/com/example/engine/SurfacePlan.java app/src/main/java/com/example/engine/ViewFrustum.java app/src/main/java/com/example/ui/render/SurfaceRaster.java tools/ShaftsCheck.java
+java -cp /tmp/nanopunk-shafts ShaftsCheck
 ```
 
 ## Design north stars

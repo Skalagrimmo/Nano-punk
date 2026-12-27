@@ -21,7 +21,11 @@ class GenesisArchitectureTest {
             engine.camera.y=c.lower*6f+1.2f
             engine.camera.yaw=atan2(c.ux,c.uz)
             assertFalse(GenesisLayout.isBlocked(start.x,start.z,c.lower))
-            assertFalse(GenesisLayout.isBlocked(c.x1,c.z1,c.upper))
+            assertTrue(DistrictPlan.supported(c.x1,c.z1,c.upper))
+            val landing=c.point(c.length+0.5f)
+            assertFalse(GenesisLayout.isBlocked(landing.x,landing.z,c.upper))
+            val shaft=c.point(c.length-0.5f)
+            assertTrue("Real stairwell has no upper floor inside it",GenesisLayout.isBlocked(shaft.x,shaft.z,c.upper))
             var observedIntermediate=false
             var previous=engine.camera.y
             val steps=ceil((c.length+1.0f)/0.15f).toInt()
@@ -44,6 +48,30 @@ class GenesisArchitectureTest {
             assertEquals(c.lower,engine.currentFloorIndex)
             assertEquals(c.lower*6f+1.2f,engine.camera.y,0.001f)
             assertNull(engine.activeConnectorId)
+        }
+    }
+
+    @Test fun shaftLipOwnsPlayerRadiusWithoutAllowingSidewaysDrop() {
+        for(c in GenesisTraversal.connectors) {
+            val start=c.point(c.length+0.4f)
+            val lip=c.point(c.length+0.10f)
+            assertTrue(GenesisLayout.isBlocked(lip.x,lip.z,c.upper))
+            val descent=GenesisTraversal.step(c.upper,null,start.x,start.z,lip.x,lip.z)
+            assertEquals(c.id,descent?.connector)
+            assertEquals(c.upper*6f,descent!!.height,0.001f)
+            val below=c.point(c.length-0.2f)
+            val slope=GenesisTraversal.step(c.upper,c.id,lip.x,lip.z,below.x,below.z)
+            assertNotNull(slope)
+            assertTrue(slope!!.height<c.upper*6f)
+            val top=GenesisTraversal.step(c.upper,c.id,below.x,below.z,lip.x,lip.z)
+            assertEquals(c.id,top?.connector)
+            val exit=GenesisTraversal.step(c.upper,c.id,lip.x,lip.z,start.x,start.z)
+            assertNotNull(exit)
+            assertNull(exit!!.connector)
+            assertEquals(c.upper,exit.floor)
+            val middle=c.point(c.length*0.5f)
+            val side=c.point(c.length*0.5f,c.halfWidth+0.25f)
+            assertNull("No upper-deck sideways entry into a shaft",GenesisTraversal.step(c.upper,null,side.x,side.z,middle.x,middle.z))
         }
     }
 

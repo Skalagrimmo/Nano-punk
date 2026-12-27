@@ -71,20 +71,18 @@ public final class DistrictsCheck {
         require(lifts==18,"nine two-way lifts");
         pass("nine lift pairs have real supported landings");
 
-        String traversals=Files.readString(Path.of("app/src/main/java/com/example/engine/GenesisTraversal.kt"));
-        Pattern conn=Pattern.compile("GenesisConnector\\(\"([^\"]+)\",\"[^\"]+\",(\\d+),(\\d+),(-?[0-9.]+)f,(-?[0-9.]+)f,(-?[0-9.]+)f,(-?[0-9.]+)f,");
-        m=conn.matcher(traversals);int connectors=0;
-        while(m.find()){
-            int lower=Integer.parseInt(m.group(2)),upper=Integer.parseInt(m.group(3));
-            float x0=Float.parseFloat(m.group(4)),z0=Float.parseFloat(m.group(5)),x1=Float.parseFloat(m.group(6)),z1=Float.parseFloat(m.group(7));
-            float dx=x1-x0,dz=z1-z0,len=(float)Math.sqrt(dx*dx+dz*dz);dx/=len;dz/=len;
-            require(!DistrictPlan.blocked(x0-0.5f*dx,z0-0.5f*dz,lower,0.25f),"lower landing "+m.group(1));
-            require(!DistrictPlan.blocked(x1+0.5f*dx,z1+0.5f*dz,upper,0.25f),"upper landing "+m.group(1));
-            require(!DistrictPlan.blocked(x0,z0,lower,0.25f)&&!DistrictPlan.blocked(x1,z1,upper,0.25f),"connector endpoints");
+        int connectors=0;
+        for(DistrictPlan.ConnectorSpec c:DistrictPlan.connectors()){
+            require(!DistrictPlan.blocked(c.x0-0.5f*c.ux,c.z0-0.5f*c.uz,c.lower,0.25f),"lower landing "+c.id);
+            require(!DistrictPlan.blocked(c.x1+0.5f*c.ux,c.z1+0.5f*c.uz,c.upper,0.25f),"upper landing "+c.id);
+            require(!DistrictPlan.blocked(c.x0,c.z0,c.lower,0.25f)&&DistrictPlan.supported(c.x1,c.z1,c.upper),"connector endpoints "+c.id);
+            for(float d=0.3f;d<c.length-0.1f;d+=0.2f) {
+                require(!DistrictPlan.supported(c.x0+c.ux*d,c.z0+c.uz*d,c.upper),"deck crosses shaft "+c.id);
+            }
             connectors++;
         }
         require(connectors==6,"six physical ramps/stairs");
-        pass("six continuous ramp/stair connectors have valid deck landings");
+        pass("six continuous ramp/stair connectors have unobstructed shafts and valid deck landings");
 
         path(0,76,-14,"foundry kiln");path(2,14,78,"nursery canopy");
         int[] repeated=NAV[0].route(76,-14,-14,62);

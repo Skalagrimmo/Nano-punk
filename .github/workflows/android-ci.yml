@@ -44,6 +44,11 @@ jobs:
           mkdir -p "$RUNNER_TEMP/materialization-check"
           javac --release 11 -d "$RUNNER_TEMP/materialization-check" app/src/main/java/com/example/engine/DistrictPlan.java app/src/main/java/com/example/engine/SurfacePlan.java app/src/main/java/com/example/ui/render/SurfaceRaster.java tools/MaterializationCheck.java
           java -cp "$RUNNER_TEMP/materialization-check" MaterializationCheck
+      - name: Verify standalone shaft clearance and temporal clipping
+        run: |
+          mkdir -p "$RUNNER_TEMP/shafts-check"
+          javac --release 11 -d "$RUNNER_TEMP/shafts-check" app/src/main/java/com/example/engine/DistrictPlan.java app/src/main/java/com/example/engine/SurfacePlan.java app/src/main/java/com/example/engine/ViewFrustum.java app/src/main/java/com/example/ui/render/SurfaceRaster.java tools/ShaftsCheck.java
+          java -cp "$RUNNER_TEMP/shafts-check" ShaftsCheck
       - uses: gradle/actions/setup-gradle@v4
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
@@ -80,7 +85,7 @@ jobs:
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: Nano-punk-v0.5.1-materialization-debug
+          name: Nano-punk-v0.5.2-clearance-debug
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
       - name: Run regression tests
