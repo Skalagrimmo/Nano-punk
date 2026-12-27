@@ -28,6 +28,33 @@ public final class SurfacePlan {
             radius=(float)Math.sqrt(r)+0.02f;
         }
     }
+    private static float[] point(DistrictPlan.ConnectorSpec c,float d,float side,float y){
+        return new float[]{c.x0+c.ux*d+c.uz*side,y,c.z0+c.uz*d-c.ux*side};
+    }
+    private static Panel connectorPanel(DistrictPlan.ConnectorSpec c,float[] a,float[] b,float[] d,float[] e){
+        return new Panel(RAMP,c.lower,a[0],a[1],a[2],b[0],b[1],b[2],d[0],d[1],d[2],e[0],e[1],e[2]);
+    }
+    /** Visible closed stair bases: stepped walls for stairs, inclined walls for
+     * ramps, with a rear cap. No extra invisible collider under a bridge. */
+    public static List<Panel> connectorShell(){
+        List<Panel> out=new ArrayList<>();
+        for(var c:DistrictPlan.connectors()){
+            float base=c.lower*6f,w=c.halfWidth;
+            int n=c.stairs?24:(int)Math.ceil(c.length/4f);
+            for(int i=0;i<n;i++){
+                float a=c.length*i/n,b=c.length*(i+1)/n,ya=c.height(a),yb=c.stairs?ya:c.height(b);
+                if(ya<=base&&yb<=base)continue;
+                for(float side:new float[]{-w,w}){
+                    out.add(connectorPanel(c,point(c,a,side,base),point(c,b,side,base),
+                        point(c,b,side,yb),point(c,a,side,ya)));
+                }
+            }
+            float d=c.length,y=c.height(d);
+            out.add(connectorPanel(c,point(c,d,-w,base),point(c,d,w,base),point(c,d,w,y),point(c,d,-w,y)));
+        }
+        return out;
+    }
+
     public static List<Panel> architecture(){
         List<Panel> result=new ArrayList<>();
         for(int f=0;f<DistrictPlan.FLOORS;f++){

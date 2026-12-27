@@ -632,8 +632,8 @@ class GameEngine(
             }
         } else if(genesisMode) {
             // Real continuous elevation and rail/edge collision, shared by dash.
-            tryGenesisStep(newX,camera.z)
-            tryGenesisStep(camera.x,newZ)
+            advanceGenesis(newX,camera.z)
+            advanceGenesis(camera.x,newZ)
         } else {
             // Wall & Bounds Collision detection
             if (genesisMode || (newX in -19.5f..19.5f && newZ in -19.5f..19.5f)) {
@@ -652,6 +652,18 @@ class GameEngine(
         if ((forward != 0f || strafe != 0f) && now - lastFootstepTime > 400) {
             AudioSynth.playSound(SoundType.FOOTSTEP)
             lastFootstepTime = now
+        }
+    }
+
+    // Preserve wall sliding and move as far as the obstacle allows, even
+    // when overclock or an active dash increases the normal walking speed.
+    private fun advanceGenesis(x:Float,z:Float) {
+        val startX=camera.x; val startZ=camera.z
+        val dx=x-startX; val dz=z-startZ
+        val count=kotlin.math.ceil(sqrt(dx*dx+dz*dz)/0.10f).toInt().coerceAtLeast(1)
+        for(i in 1..count) {
+            val t=i.toFloat()/count
+            if(!tryGenesisStep(startX+dx*t,startZ+dz*t))break
         }
     }
 
@@ -733,7 +745,8 @@ class GameEngine(
         val high=if(genesisMode) GenesisLayout.maxCoordinate-1f else level.gridBound-1f
         val candidateX = (camera.x + dx).coerceIn(low,high)
         val candidateZ = (camera.z + dz).coerceIn(low,high)
-        if (!level.isBlocked(candidateX,candidateZ,level.floorHeights[currentFloorIndex])) {
+        if(genesisMode) advanceGenesis(candidateX,candidateZ)
+        else if (!level.isBlocked(candidateX,candidateZ,level.floorHeights[currentFloorIndex])) {
             camera.x = candidateX
             camera.z = candidateZ
         }

@@ -29,54 +29,9 @@ object GenesisTraversal {
         GenesisConnector(c.id,c.label,c.lower,c.upper,c.x0,c.z0,c.x1,c.z1,c.halfWidth,c.stairs)
     }
 
-    private fun landingApron(c:GenesisConnector,x:Float,z:Float):Boolean =
-        DistrictPlan.supported(x,z,c.upper) && !DistrictPlan.wallBlocked(x,z,c.upper,playerRadius)
-
-    /** Entry only from the matching end/deck. A player cannot enter a ramp through a side
-     * or walk out into air; a move that is refused leaves the entire previous pose intact. */
+    /** Shared continuous collision, also used by the standalone JVM regression suite. */
     fun step(floor: Int, connector: String?, fromX: Float, fromZ: Float, x: Float,z: Float): GenesisSurface? {
-        val current=connectors.firstOrNull { it.id==connector }
-        if(current!=null) {
-            val d=current.along(x,z)
-            if(abs(current.lateral(x,z))>current.halfWidth-playerRadius) return null
-            if(d<=0f || d>=current.length) {
-                val end=if(d<=0f) current.lower else current.upper
-                if(!GenesisLayout.isBlocked(x,z,end,playerRadius)) return GenesisSurface(end,end*6f)
-                // The exact top seam is adjacent to the shaft. The ramp still
-                // supports the player's trailing radius until its centre is
-                // far enough onto the real landing. Never invent a platform.
-                if(d>=current.length && d<=current.length+playerRadius+0.001f &&
-                    landingApron(current,x,z)) return onConnector(current,d)
-                return null
-            }
-            return onConnector(current,d)
-        }
-
-        // Enter only by crossing an endpoint, never by projecting a player below
-        // a ramp onto it. Movement is subdivided to <=0.15m by the dash caller.
-        for(c in connectors) {
-            if(floor!=c.lower && floor!=c.upper) continue
-            val old=c.along(fromX,fromZ)
-            val next=c.along(x,z)
-            val side=abs(c.lateral(x,z))
-            // Descending must take ownership of the trailing-radius apron
-            // before ordinary deck collision would stop us at the hole's lip.
-            if(floor==c.upper && side<=c.halfWidth-playerRadius &&
-                old>=c.length-0.001f && next<old && next>=0f && next<=c.length+playerRadius+0.001f &&
-                (next<c.length || landingApron(c,x,z))) return onConnector(c,next)
-            if(next in 0f..c.length && side<=c.halfWidth-playerRadius) {
-                if(floor==c.lower && old<=0.08f && next>old) return onConnector(c,next)
-                // At the foot of the incline, its physical structure blocks side entry.
-                if(floor==c.lower && c.height(next)-floor*6f<2.0f) return null
-            }
-        }
-        if(GenesisLayout.isBlocked(x,z,floor,playerRadius)) return null
-        return GenesisSurface(floor,floor*6f)
-    }
-
-    private fun onConnector(c: GenesisConnector,d: Float): GenesisSurface {
-        val height=c.height(d)
-        val floor=if(d<c.length*0.5f) c.lower else c.upper
-        return GenesisSurface(floor,height,c.id)
+        val pose=GenesisCollision.step(floor,connector,fromX,fromZ,x,z) ?: return null
+        return GenesisSurface(pose.floor,pose.height,pose.connector)
     }
 }

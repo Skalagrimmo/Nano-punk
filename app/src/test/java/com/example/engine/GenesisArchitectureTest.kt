@@ -80,7 +80,7 @@ class GenesisArchitectureTest {
         val middle=c.point(c.length/2)
         val outside=c.point(c.length/2,c.halfWidth+0.3f)
         val fromGround=GenesisTraversal.step(c.lower,null,outside.x,outside.z,middle.x,middle.z)
-        assertTrue(fromGround==null || fromGround.connector==null)
+        assertNull("Closed stair base must block a flank approach",fromGround)
         assertNull(GenesisTraversal.step(c.lower,c.id,middle.x,middle.z,outside.x,outside.z))
         val engine=GameEngine(true)
         val start=c.point(-0.5f)
@@ -93,6 +93,26 @@ class GenesisArchitectureTest {
         repeat(30) { engine.movePlayer(0f,1f) }
         assertTrue(abs(c.lateral(engine.camera.x,engine.camera.z))<=c.halfWidth-0.25f+0.001f)
         assertEquals(before,engine.camera.y,0.01f)
+    }
+
+    @Test fun walkingAndDashStopAtWallsAndClosedStairBacks() {
+        val engine=GameEngine(true)
+        engine.camera.x=-25f;engine.camera.z=-16f;engine.camera.y=1.2f;engine.camera.yaw=0f
+        repeat(24){engine.movePlayer(1f,0f)}
+        assertTrue("Walking crossed the archive wall",engine.camera.z<=-14.25f+0.001f)
+        engine.triggerDash()
+        assertTrue("Dash crossed the archive wall",engine.camera.z<=-14.25f+0.001f)
+        val c=GenesisTraversal.connectors.first()
+        val rear=c.point(c.length+0.6f)
+        val fromRear=GameEngine(true)
+        fromRear.camera.x=rear.x;fromRear.camera.z=rear.z;fromRear.camera.y=1.2f
+        fromRear.camera.yaw=atan2(-c.ux,-c.uz)
+        repeat(24){fromRear.movePlayer(1f,0f)}
+        assertTrue("Walked under the stair from behind",c.along(fromRear.camera.x,fromRear.camera.z)>=c.length+0.25f-0.001f)
+        fromRear.triggerDash()
+        assertTrue("Dashed into stair base",c.along(fromRear.camera.x,fromRear.camera.z)>=c.length+0.25f-0.001f)
+        assertNull(fromRear.activeConnectorId)
+        assertEquals(1.2f,fromRear.camera.y,0.001f)
     }
 
     @Test fun pulseIsDirectionalAndDoesNotHitAcrossWallsOrDecks() {

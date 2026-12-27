@@ -76,6 +76,8 @@ public final class DistrictNavigator {
                 if(diagonal&&(!walkable(nx,z)||!walkable(x,nz)))continue;
                 // Half-cell sample also catches a zero-width partition between grid nodes.
                 if(DistrictPlan.blocked((x+nx)*0.5f+DistrictPlan.MIN,(z+nz)*0.5f+DistrictPlan.MIN,floor,0.25f))continue;
+                if(DistrictPlan.sweptWallBlocked(x+DistrictPlan.MIN,z+DistrictPlan.MIN,nx+DistrictPlan.MIN,nz+DistrictPlan.MIN,
+                    floor*6f,floor*6f,.25f,1.65f))continue;
                 int next=index(nx,nz);float g=current.g+(diagonal?DIAGONAL:1f);
                 if(stamps[next]!=stamp||g<costs[next]){
                     stamps[next]=stamp;costs[next]=g;parent[next]=current.index;

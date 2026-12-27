@@ -1,4 +1,4 @@
-# Nano-punk — Clearance v0.5.2
+# Nano-punk — Contact v0.5.3
 
 First-person vector-wireframe immersive RPG for Android. **GOD TECH — NO LIFE.** Restore a continuous world damaged by the nanoplague. The legacy Recovery scenario remains in the engine and tests; the Android entry point now opens Genesis.
 
@@ -143,6 +143,19 @@ java -cp /tmp/nanopunk-materialization MaterializationCheck
 mkdir -p /tmp/nanopunk-shafts
 javac --release 11 -d /tmp/nanopunk-shafts app/src/main/java/com/example/engine/DistrictPlan.java app/src/main/java/com/example/engine/SurfacePlan.java app/src/main/java/com/example/engine/ViewFrustum.java app/src/main/java/com/example/ui/render/SurfaceRaster.java tools/ShaftsCheck.java
 java -cp /tmp/nanopunk-shafts ShaftsCheck
+```
+
+## Contact (0.5.3)
+
+- Shared Java collision kernel for walking, sprint/dash and recovery. Movement is subdivided into <= 0.10m proposals; wall sweeps test the full moving player radius against all vertically intersecting wall segments, even while on a connector. Player cylinder height 1.65m; camera remains at 1.2m. Walking retains axis-wise sliding. Developer Noclip is still an explicit override.
+- Six closed stair/ramp bases block flank and rear access on their lower decks. Entry requires the correct mouth, direction and rail clearance. The upper floor retains real open shafts and the landing apron. Solid side/back plates and sparse wireframe braces explain the physical footprint; the map shows open versus closed ends. Decorative roof ribs, light frames and vegetation are not additional walls.
+- Ground plane/navigation, source IDs and save schema remain unchanged; all 7 sources, 19 logs, 9 lift pairs and six connectors remain reachable. Standalone checks exercise 198 invalid entry attempts, every real wall in both sweep directions, doorway/slide behaviour, height transitions, and visible base coverage. Android tests additionally exercise actual player walking/dash.
+- No increase in raster resolution. Actual performance and previously reported device-specific flashing still require handset verification.
+
+```sh
+mkdir -p /tmp/nanopunk-contact
+javac --release 11 -d /tmp/nanopunk-contact app/src/main/java/com/example/engine/{DistrictPlan,GenesisCollision,SurfacePlan,DistrictNavigator}.java tools/CollisionCheck.java
+java -cp /tmp/nanopunk-contact CollisionCheck
 ```
 
 ## Design north stars

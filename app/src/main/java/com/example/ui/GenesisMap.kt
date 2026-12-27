@@ -87,7 +87,16 @@ fun GenesisMap(engine: GameEngine, modifier: Modifier = Modifier) {
                     drawLine(Color.LightGray,p(wall.x1,wall.z1),p(wall.x2,wall.z2),1.6f)
                 for(c in GenesisTraversal.connectors) if(c.lower==deckIndex || c.upper==deckIndex) {
                     val a=c.point(0f); val b=c.point(c.length)
-                    drawLine(CyberMagenta.copy(alpha=0.75f),p(a.x,a.z),p(b.x,b.z),3.dp.toPx())
+                    // Solid base/shaft footprint, with only the appropriate
+                    // entrance lip left open at this elevation.
+                    for(side in listOf(-c.halfWidth,c.halfWidth)) {
+                        val lo=c.point(0f,side);val hi=c.point(c.length,side)
+                        drawLine(CyberMagenta.copy(alpha=0.65f),p(lo.x,lo.z),p(hi.x,hi.z),1.5.dp.toPx())
+                    }
+                    val closed=if(deckIndex==c.lower)c.length else 0f
+                    val l=c.point(closed,-c.halfWidth);val r=c.point(closed,c.halfWidth)
+                    drawLine(CyberMagenta.copy(alpha=0.65f),p(l.x,l.z),p(r.x,r.z),1.5.dp.toPx())
+                    drawLine(CyberMagenta.copy(alpha=0.75f),p(a.x,a.z),p(b.x,b.z),1.dp.toPx())
                     val landing=if(deckIndex==c.lower) a else b
                     drawCircle(CyberMagenta,2.5.dp.toPx(),p(landing.x,landing.z))
                 }

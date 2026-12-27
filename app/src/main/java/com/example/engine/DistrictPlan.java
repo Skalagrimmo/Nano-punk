@@ -76,6 +76,9 @@ public final class DistrictPlan {
             length=(float)Math.hypot(x1-x0,z1-z0);ux=(x1-x0)/length;uz=(z1-z0)/length;
             if(x0!=x1&&z0!=z1)throw new IllegalArgumentException("shaft partition requires axis-aligned connector");
         }
+        public float along(float x,float z){return (x-x0)*ux+(z-z0)*uz;}
+        public float lateral(float x,float z){return (x-x0)*uz-(z-z0)*ux;}
+        public float height(float d){return lower*6f+(upper-lower)*6f*Math.max(0f,Math.min(1f,d/length));}
         public float[] shaft(){
             float clearance=halfWidth+0.10f;
             return new float[]{Math.min(x0,x1)-Math.abs(uz)*clearance,Math.min(z0,z1)-Math.abs(ux)*clearance,
@@ -170,7 +173,7 @@ public final class DistrictPlan {
     public static boolean blocked(float x,float z,int floor,float radius) {
         if(!supported(x,z,floor)||!supported(x-radius,z,floor)||!supported(x+radius,z,floor)||
            !supported(x,z-radius,floor)||!supported(x,z+radius,floor))return true;
-        return wallBlocked(x,z,floor,radius);
+        return wallBlocked(x,z,floor,radius)||connectorBaseBlocked(x,z,floor,radius);
     }
     public static boolean wallBlocked(float x,float z,int floor,float radius){
         if(floor<0||floor>=FLOORS)return true;
@@ -179,6 +182,57 @@ public final class DistrictPlan {
             float dx=x-Math.max(w[0],Math.min(w[2],x));
             float dz=z-Math.max(w[1],Math.min(w[3],z));
             if(dx*dx+dz*dz<rr)return true;
+        }
+        return false;
+    }
+    /** Solid enclosed stair/ramp base. The only open boundary is the foot;
+     * the player can approach it without colliding with an invisible lip. */
+    public static boolean connectorBaseBlocked(float x,float z,int floor,float radius){
+        for(ConnectorSpec c:CONNECTORS)if(c.lower==floor){
+            float d=c.along(x,z);
+            if(d<=0f||d>=c.length+radius)continue;
+            float side=Math.max(0f,Math.abs(c.lateral(x,z))-c.halfWidth);
+            float rear=Math.max(0f,d-c.length);
+            if(side*side+rear*rear<radius*radius)return true;
+        }
+        return false;
+    }
+    private static float pointSegmentDistance2(float px,float pz,float ax,float az,float bx,float bz){
+        float dx=bx-ax,dz=bz-az,len=dx*dx+dz*dz;
+        float t=len==0f?0f:Math.max(0f,Math.min(1f,((px-ax)*dx+(pz-az)*dz)/len));
+        float x=px-(ax+t*dx),z=pz-(az+t*dz);
+        return x*x+z*z;
+    }
+    /** Continuous swept player cylinder against the actual wall planes, including
+     * their endpoints. Clip the sweep to the wall's vertical extent first. */
+    public static boolean sweptWallBlocked(float x,float z,float xx,float zz,float feet,float nextFeet,float radius,float bodyHeight){
+        final float rr=radius*radius,dh=nextFeet-feet;
+        for(int f=0;f<FLOORS;f++){
+            float bottom=f*6f-bodyHeight,top=f*6f+4f;
+            if(Math.min(feet,nextFeet)>top||Math.max(feet,nextFeet)<bottom)continue;
+            float a=0f,b=1f;
+            if(dh!=0f){
+                float t0=(bottom-feet)/dh,t1=(top-feet)/dh;
+                a=Math.max(a,Math.min(t0,t1));b=Math.min(b,Math.max(t0,t1));
+                if(a>b)continue;
+            }
+            float ax=x+(xx-x)*a,az=z+(zz-z)*a,bx=x+(xx-x)*b,bz=z+(zz-z)*b;
+            for(float[] w:WALLS[f]){
+                if(Math.max(ax,bx)+radius<w[0]||Math.min(ax,bx)-radius>w[2]||
+                   Math.max(az,bz)+radius<w[1]||Math.min(az,bz)-radius>w[3])continue;
+                // A running segment can cross a wall even when both endpoints are clear.
+                if(w[0]==w[2]&&bx!=ax){
+                    float t=(w[0]-ax)/(bx-ax);
+                    if(t>=0f&&t<=1f){float at=az+t*(bz-az);if(at>=w[1]&&at<=w[3])return true;}
+                }else if(w[1]==w[3]&&bz!=az){
+                    float t=(w[1]-az)/(bz-az);
+                    if(t>=0f&&t<=1f){float at=ax+t*(bx-ax);if(at>=w[0]&&at<=w[2])return true;}
+                }
+                if(pointSegmentDistance2(ax,az,w[0],w[1],w[2],w[3])<rr||
+                   pointSegmentDistance2(bx,bz,w[0],w[1],w[2],w[3])<rr||
+                   pointSegmentDistance2(w[0],w[1],ax,az,bx,bz)<rr||
+                   pointSegmentDistance2(w[2],w[3],ax,az,bx,bz)<rr)return true;
+            }
         }
         return false;
     }

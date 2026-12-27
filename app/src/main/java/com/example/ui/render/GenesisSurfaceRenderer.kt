@@ -37,6 +37,7 @@ internal class GenesisSurfaceRenderer {
     private fun key(x:Int,z:Int)=(x.toLong() shl 32) or (z.toLong() and 0xffffffffL)
     private val chunks by lazy {
         val panels=SurfacePlan.architecture()
+        panels.addAll(SurfacePlan.connectorShell())
         fun add(kind:Int,f:Int,a:Vector3D,b:Vector3D,c:Vector3D,d:Vector3D) {
             panels.add(SurfacePlan.Panel(kind,f,a.x,a.y,a.z,b.x,b.y,b.z,c.x,c.y,c.z,d.x,d.y,d.z))
         }

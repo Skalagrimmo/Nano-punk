@@ -236,6 +236,22 @@ object GenesisLayout {
                 segment(c.point(d,-width,c.height(d)+2.5f),c.point(d,width,c.height(d)+2.5f),1)
             }
         }
+        // Closed connector bases, with sparse braces in wireframe mode.
+        // The upper edges are already the tread/ramp outline; do not double
+        // every tread into a new set of wire draw calls.
+        for(c in GenesisTraversal.connectors) {
+            val y=c.lower*6f
+            val n=if(c.stairs) 24 else ceil(c.length/1.4f).toInt()
+            for(side in listOf(-c.halfWidth,c.halfWidth)) {
+                segment(c.point(0f,side,y),c.point(c.length,side,y),3)
+                for(i in 3 until n step 3) {
+                    val d=c.length*i/n
+                    segment(c.point(d,side,y),c.point(d,side),3)
+                }
+                segment(c.point(c.length,side,y),c.point(c.length,side),3)
+            }
+            segment(c.point(c.length,-c.halfWidth,y),c.point(c.length,c.halfWidth,y),3)
+        }
         // Roofs/wire ceiling ribs provide genuine enclosed rooms without making
         // the entire district one repeated flat floor. Roofs avoid stair shafts.
         fun roof(x1:Float,z1:Float,x2:Float,z2:Float,y:Float) {
