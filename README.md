@@ -1,6 +1,6 @@
-# Nano-punk — Genesis Morphogenesis v0.3.3
+# Nano-punk — Districts v0.4.0
 
-First-person vector-wireframe immersive RPG for Android. **GOD TECH — NO LIFE.** Restore a district damaged by the nanoplague. The legacy Recovery scenario remains in the engine and tests; the Android entry point now opens Genesis.
+First-person vector-wireframe immersive RPG for Android. **GOD TECH — NO LIFE.** Restore a continuous world damaged by the nanoplague. The legacy Recovery scenario remains in the engine and tests; the Android entry point now opens Genesis.
 
 ## Build
 
@@ -72,7 +72,7 @@ javac --release 11 -d /tmp/nanopunk-photonics app/src/main/java/com/example/ui/r
 java -cp /tmp/nanopunk-photonics PhotonicsCheck
 ```
 
-The full Android regression suite remains separate. Future work: near-plane segment clipping for the static architecture and broader world streaming.
+The full Android regression suite remains separate. Future work: near-plane segment clipping for static architecture and true world streaming beyond the initial three districts.
 
 ## Morphogenesis (0.3.3)
 
@@ -87,6 +87,21 @@ The full Android regression suite remains separate. Future work: near-plane segm
 mkdir -p /tmp/nanopunk-morphogenesis
 javac --release 11 -d /tmp/nanopunk-morphogenesis app/src/main/java/com/example/engine/Morphogenesis.java tools/MorphogenesisCheck.java
 java -cp /tmp/nanopunk-morphogenesis MorphogenesisCheck
+```
+
+## Districts (0.4.0)
+
+- One continuous absolute-coordinate world: Genesis (original 64 × 64 m), Foundry (east; industrial furnace bays and overhead gantries), Nursery (north; high greenhouse ribs, open atrium and canopy). Ground footprint 10,528 m², 2.57× the original, plus three levels of platforms. Five seamless links: two ground causeways, Foundry F1 skybridge, Nursery F1 maintenance bridge and F2 canopy aqueduct. No level transition, teleports or loading screen between districts.
+- Seven sources (original three IDs/locations plus Kiln, Relay, Root and Canopy), sixteen lore records, seven morphing sentinel spawns, six bidirectional lift pairs, six real ramps/stairs. District patrols are authored; the existing nonlethal pulse, alert timing, touch controls and photonics remain. All source activation remains optional in order.
+- World and focused district maps with deck tabs; current region in the existing small HUD, source signal now guides toward a remaining floor or district. Unactivated source positions remain hidden.
+- Existing sources and journal preferences are retained. An optional checkpoint ID is written only upon activating a source; rematerialization/cold launch uses the last activated valid source, or the original Genesis start for older saves without a checkpoint. This is not a full pose/inventory save.
+- Shared Java topology drives collision, geometry, and the rectangular 129 × 129 A* grid. Reusable path cost/parent buffers and admissible octile heuristic; diagonal corner/edge checks. Drone path planning/locomotion sleeps beyond 52 m (freeze/slow and source neutralization continue). NPC navigation remains deck-local. Photonics groups static edge centers into 16 m spatial buckets and queries nearby buckets before checking individual edges. Geometry is still resident; this is distance culling, **not** full asynchronous streaming. Hardware FPS is to be measured.
+- All seven source locations, sixteen logs, six lift pairs, five physical links and six ramp/stair landings checked independently against actual authored data. Android regression additionally exercises movement across the links and checkpoint migration.
+
+```sh
+mkdir -p /tmp/nanopunk-districts
+javac --release 11 -d /tmp/nanopunk-districts app/src/main/java/com/example/engine/DistrictPlan.java app/src/main/java/com/example/engine/DistrictNavigator.java tools/DistrictsCheck.java
+java -cp /tmp/nanopunk-districts DistrictsCheck
 ```
 
 ## Design north stars

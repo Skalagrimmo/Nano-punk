@@ -5,7 +5,9 @@ import androidx.compose.runtime.mutableStateListOf
 import kotlin.math.ceil
 import kotlin.math.sqrt
 
-data class GenesisProgress(val sources: Set<String> = emptySet(), val journal: Set<String> = emptySet())
+data class GenesisProgress(val sources: Set<String> = emptySet(), val journal: Set<String> = emptySet(),
+                           val checkpoint: String? = null)
+data class GenesisDistrict(val id:Int,val name:String,val bounds:Platform)
 
 data class GenesisSource(val id: String, val name: String, val floor: Int, val x: Float, val z: Float,
                          val radius: Float, val text: String)
@@ -24,41 +26,36 @@ data class GenesisWall(val floor: Int, val x1: Float, val z1: Float, val x2: Flo
 
 /** Authored district. Platforms, walls and lift destinations drive geometry and collision together. */
 object GenesisLayout {
-    const val bound = 32f
-    val platforms = listOf(
-        listOf(Platform(-32f,-32f,32f,32f)),
-        listOf(Platform(-26f,-8f,-8f,15f), Platform(-10f,2f,10f,10f),
-            Platform(8f,-8f,26f,16f), Platform(-4f,8f,4f,24f), Platform(-8f,20f,8f,28f)),
-        listOf(Platform(-10f,15f,10f,30f), Platform(-18f,20f,-8f,26f), Platform(8f,20f,18f,26f))
+    val bound = DistrictPlan.MAX.toFloat()
+    const val minCoordinate = DistrictPlan.MIN
+    const val maxCoordinate = DistrictPlan.MAX
+    val districts=listOf(
+        GenesisDistrict(0,"Genesis",Platform(-32f,-32f,32f,32f)),
+        GenesisDistrict(1,"Foundry",Platform(40f,-28f,96f,28f)),
+        GenesisDistrict(2,"Nursery",Platform(-28f,40f,28f,96f))
     )
-    val walls = listOf(
-        // Archive courtyard with south and east entrances.
-        GenesisWall(0,-28f,-14f,-28f,4f), GenesisWall(0,-28f,4f,-12f,4f),
-        GenesisWall(0,-28f,-14f,-22f,-14f), GenesisWall(0,-18f,-14f,-12f,-14f),
-        GenesisWall(0,-12f,-14f,-12f,-7f), GenesisWall(0,-12f,-3f,-12f,4f),
-        // Industrial service hall and central spine with open passages.
-        GenesisWall(0,8f,-20f,23f,-20f), GenesisWall(0,26f,-20f,26f,-6f),
-        GenesisWall(0,8f,-20f,8f,-13f), GenesisWall(0,8f,-9f,8f,-6f),
-        GenesisWall(0,8f,-6f,14f,-6f), GenesisWall(0,18f,-6f,26f,-6f),
-        GenesisWall(0,-7f,13f,-7f,22f), GenesisWall(0,7f,13f,7f,22f),
-        // Offset interior partitions, leaving doors and two independent routes.
-        GenesisWall(0,-26f,-2f,-23f,-2f), GenesisWall(0,-19f,-2f,-14f,-2f),
-        GenesisWall(0,9f,-13f,14f,-13f), GenesisWall(0,17f,-13f,21f,-13f),
-        GenesisWall(0,15f,-19f,15f,-16f),
-        // Mezzanine maintenance compartments, leaving skybridge connections open.
-        GenesisWall(1,-24f,-5f,-12f,-5f), GenesisWall(1,-24f,-5f,-24f,2f),
-        GenesisWall(1,12f,11f,24f,11f), GenesisWall(1,24f,1f,24f,11f),
-        // Crown chamber with two entrances.
-        GenesisWall(2,-7f,19f,-7f,27f), GenesisWall(2,7f,19f,7f,27f),
-        GenesisWall(2,-7f,27f,-2f,27f), GenesisWall(2,2f,27f,7f,27f)
-    )
+    fun districtAt(x:Float,z:Float)=districts[DistrictPlan.district(x,z)]
+    val platforms=(0 until DistrictPlan.FLOORS).map { floor ->
+        DistrictPlan.decks(floor).map { Platform(it[0],it[1],it[2],it[3]) }
+    }
+    val walls=(0 until DistrictPlan.FLOORS).flatMap { floor ->
+        DistrictPlan.walls(floor).map { GenesisWall(floor,it[0],it[1],it[2],it[3]) }
+    }
     val sources = listOf(
         GenesisSource("source_archive","Archive Source",0,-23f,-6f,25f,
             "Civil registry recovered. The archives preserve the last addresses of the living. Rebuild their foundations."),
         GenesisSource("source_conduit","Conduit Source",1,19f,7f,25f,
             "Distribution mesh isolated. The elevated conduit still remembers how to carry energy across the district."),
         GenesisSource("source_crown","Crown Source",2,0f,25f,25f,
-            "The upper relay was built to keep the biogenic lattice alive. Restore the carrier signal. Let the world remember life.")
+            "The upper relay was built to keep the biogenic lattice alive. The northern canopy causeway leads to Nursery; its seeds are waiting for a carrier signal."),
+        GenesisSource("source_kiln","Kiln Source",0,76f,-14f,26f,
+            "The Foundry once printed replacement matter. It was never instructed to stop. Restore a bounded production lattice."),
+        GenesisSource("source_relay","Relay Source",1,85f,10f,24f,
+            "Conduit restored. The gantries can transmit the new structural signature. Do not mistake manufacture for life."),
+        GenesisSource("source_root","Root Source",0,-14f,62f,25f,
+            "The Nursery stores the last living templates. The root matrices can return structure to tissue, not merely machinery."),
+        GenesisSource("source_canopy","Canopy Source",2,14f,78f,27f,
+            "The canopy is listening. Life is not the absence of failure; it is a pattern able to begin again.")
     )
     val records = listOf(
         GenesisRecord("log_first","Maintenance dispatch 01",0,1f,-25f,
@@ -74,23 +71,38 @@ object GenesisLayout {
         GenesisRecord("log_pulse","Carrier equipment note",0,5f,-25f,
             "The pulse projector does not destroy a swarm. Aim into its path, release a short interference wave, then escape while its geometry reforms."),
         GenesisRecord("log_crown","Last gardener",2,-14f,23f,
-            "When the lattice is quiet, watch the ground. We left dormant seeds in the old terraces. The towers were never meant to be empty.")
+            "When the lattice is quiet, watch the ground. We left dormant seeds in the old terraces. The towers were never meant to be empty."),
+        GenesisRecord("log_east_gateway","East causeway manifest",0,28f,0f,
+            "FOUNDRY lies east. Cross the ground causeway at the eastern edge, or take the elevated bridge from the conduit terrace. Both paths are still intact."),
+        GenesisRecord("log_north_gateway","Nursery route marker",0,0f,30f,
+            "NURSERY lies north. Ground causeway, maintenance bridge and Crown canopy aqueduct all reach the same district. Avoid the gaps between platforms."),
+        GenesisRecord("log_foundry_intake","Foundry intake warning",0,46f,-4f,
+            "The production orders became recursive. The kiln chamber is deeper inside the east complex; service doors remain open. A ramp rises from the western bay."),
+        GenesisRecord("log_kiln","Final production order",0,74f,-10f,
+            "We ordered abundance. The machine interpreted every empty surface as an unfinished task. It began to consume the city."),
+        GenesisRecord("log_foundry_relay","Gantry operator",1,64f,8f,
+            "The relay is at the far end of the eastern gantry. The lift in the western bay descends to the ground route. The pulse buys time, not victory."),
+        GenesisRecord("log_nursery_gate","Living archive",0,0f,46f,
+            "Root matrices in the western greenhouse were insulated from the production network. The atrium leads to two wings; look for the stair and lift."),
+        GenesisRecord("log_nursery_roots","Seed inventory",0,-14f,66f,
+            "We kept no bodies, only potential. Without a stable lattice the embryos cannot retain shape."),
+        GenesisRecord("log_nursery_membrane","Membrane research note",1,-12f,58f,
+            "The lower gallery studies the precursor cells. The east stair and canopy lift lead to the upper lattice. Keep away from the unsupported atrium."),
+        GenesisRecord("log_nursery_canopy","Canopy keeper",2,-13f,76f,
+            "The nanoplague does not know why it builds. We do. Restore the canopy, and let the first living patterns decide what comes next.")
     )
     val lifts = listOf(
         GenesisLift("lift_west_up",0,1,-18f,7f), GenesisLift("lift_west_down",1,0,-18f,7f),
         GenesisLift("lift_east_up",0,1,16f,7f), GenesisLift("lift_east_down",1,0,16f,7f),
-        GenesisLift("lift_crown_up",1,2,0f,22f), GenesisLift("lift_crown_down",2,1,0f,22f)
+        GenesisLift("lift_crown_up",1,2,0f,22f), GenesisLift("lift_crown_down",2,1,0f,22f),
+        GenesisLift("lift_foundry_up",0,1,52f,8f),GenesisLift("lift_foundry_down",1,0,52f,8f),
+        GenesisLift("lift_root_up",0,1,-14f,70f),GenesisLift("lift_root_down",1,0,-14f,70f),
+        GenesisLift("lift_canopy_up",1,2,14f,78f),GenesisLift("lift_canopy_down",2,1,14f,78f)
     )
 
-    /** Radius samples against union of connected platforms; no invisible floors over gaps. */
-    fun isBlocked(x: Float, z: Float, floor: Int, radius: Float = 0.25f): Boolean {
-        if (floor !in platforms.indices || !x.isFinite() || !z.isFinite()) return true
-        val decks = platforms[floor]
-        fun supported(px: Float, pz: Float) = decks.any { it.contains(px, pz) }
-        if (!supported(x,z) || !supported(x-radius,z) || !supported(x+radius,z) ||
-            !supported(x,z-radius) || !supported(x,z+radius)) return true
-        return walls.any { it.floor == floor && it.blocks(x,z,radius) }
-    }
+    /** Continuous collision across district and platform seams. */
+    fun isBlocked(x:Float,z:Float,floor:Int,radius:Float=0.25f):Boolean =
+        DistrictPlan.blocked(x,z,floor,radius)
 
     fun populate(level: ProceduralLevel) {
         level.lines.clear()
@@ -189,6 +201,45 @@ object GenesisLayout {
         roof(-24f,-5f,-12f,4f,10f)
         roof(12f,1f,24f,11f,10f)
         roof(-7f,19f,7f,27f,16f)
+        // Foundry's high furnace ribs, overhead lattice and elevated conveyor.
+        roof(50f,-22f,88f,-7f,10.5f)
+        roof(64f,5f,88f,12f,10f)
+        for(x in 54..86 step 8) {
+            val xf=x.toFloat()
+            line(xf,0f,-22f,xf,9f,-18f,3)
+            line(xf,9f,-18f,xf,10.5f,-12f,3)
+            line(xf,10.5f,-12f,xf,9f,-7f,3)
+            line(xf,9f,-7f,xf,0f,-4f,3)
+        }
+        // Nursery: tall translucent greenhouse arches and branching upper ribs.
+        for(z in 50..86 step 6) {
+            val zz=z.toFloat()
+            for(side in listOf(-1f,1f)) {
+                line(side*24f,0f,zz,side*20f,10f,zz,3)
+                line(side*20f,10f,zz,side*12f,16f,zz,3)
+                line(side*12f,16f,zz,side*5f,18f,zz,3)
+            }
+            line(-5f,18f,zz,5f,18f,zz,3)
+        }
+        for(x in listOf(-12f,12f)) line(x,16f,50f,x,16f,86f,3)
+        // Ground causeways are suspended above the void, with clear side rails.
+        for(z in listOf(-5f,5f)) {
+            line(32f,1f,z,40f,1f,z,3)
+            for(x in 32..40 step 4) line(x.toFloat(),0f,z,x.toFloat(),1f,z,3)
+        }
+        for(x in listOf(-5f,5f)) {
+            line(x,1f,32f,x,1f,40f,3)
+            for(z in 32..40 step 4) line(x,0f,z.toFloat(),x,1f,z.toFloat(),3)
+        }
+        // Distinctive amber portal frames identify the physical district routes.
+        for(gx in listOf(32f,40f)) {
+            for(z in listOf(-5f,5f)) line(gx,0f,z,gx,6f,z,1)
+            line(gx,6f,-5f,gx,6f,5f,1)
+        }
+        for(gz in listOf(32f,40f)) {
+            for(x in listOf(-5f,5f)) line(x,0f,gz,x,6f,gz,1)
+            line(-5f,6f,gz,5f,6f,gz,1)
+        }
         for(l in lifts.filter { it.floor<it.destination }) {
             val y0=l.floor*6f; val y1=l.destination*6f
             for(dx in listOf(-1.3f,1.3f)) for(dz in listOf(-1.3f,1.3f)) {
@@ -222,10 +273,13 @@ object GenesisLayout {
                 line(l.x+dx,y,l.z+dz,l.x+dx,y+3f,l.z+dz,3)
             line(l.x-1.2f,y+3f,l.z-1.2f,l.x+1.2f,y+3f,l.z+1.2f,3)
         }
-        listOf(Triple(0,24f,24f),Triple(1,16f,2f),Triple(2,4f,18f)).forEachIndexed { i,(floor,x,z) ->
-            level.entities.add(GameEntity("genesis_drone_$i",EntityType.DRONE,Vector3D(x,floor*6f+1.5f,z),range=2.5f,name="${Morphogenesis.formName(i)} sentinel",morphVariant=i))
+        listOf(Triple(0,24f,24f),Triple(1,16f,2f),Triple(2,4f,18f),
+            Triple(0,66f,-18f),Triple(1,78f,8f),Triple(0,16f,58f),Triple(2,-14f,60f)).forEachIndexed { i,(floor,x,z) ->
+            level.entities.add(GameEntity("genesis_drone_$i",EntityType.DRONE,Vector3D(x,floor*6f+1.5f,z),range=2.5f,name="${Morphogenesis.formName(i)} sentinel",morphVariant=i%3))
         }
         level.entities.add(GameEntity("genesis_core",EntityType.UPGRADE,Vector3D(12f,1f,-24f),1.5f,name="Neural reserve"))
+        level.entities.add(GameEntity("foundry_core",EntityType.UPGRADE,Vector3D(56f,1f,-20f),1.5f,name="Foundry reserve"))
+        level.entities.add(GameEntity("nursery_core",EntityType.UPGRADE,Vector3D(-14f,7f,80f),1.5f,name="Nursery reserve"))
     }
 }
 
@@ -234,9 +288,11 @@ class GenesisWorld(initial: GenesisProgress = GenesisProgress()) {
     private val radii = mutableStateMapOf<String,Float>()
     val journal = mutableStateListOf<String>()
     var progressListener: ((GenesisProgress)->Unit)? = null
+    private var checkpointId:String?=null
     init {
         GenesisLayout.sources.filter { it.id in initial.sources }.forEach { radii[it.id]=it.radius }
         GenesisLayout.records.filter { it.id in initial.journal }.forEach { journal.add(it.id) }
+        checkpointId=initial.checkpoint?.takeIf { isActivated(it) }
     }
     val activatedCount get() = radii.size
     val totalSources get() = GenesisLayout.sources.size
@@ -245,11 +301,13 @@ class GenesisWorld(initial: GenesisProgress = GenesisProgress()) {
     fun isActivated(id: String) = radii.containsKey(id)
     fun source(id: String) = GenesisLayout.sources.firstOrNull { it.id==id }
     fun record(id: String) = GenesisLayout.records.firstOrNull { it.id==id }
-    fun progress() = GenesisProgress(radii.keys.toSet(),journal.toSet())
+    fun progress() = GenesisProgress(radii.keys.toSet(),journal.toSet(),checkpointId)
+    fun checkpointSource() = checkpointId?.let { source(it) }
     fun restoreSettled() { GenesisLayout.sources.forEach { if (isActivated(it.id)) radii[it.id]=it.radius } }
     fun activate(id: String): Boolean {
         if (source(id)==null || isActivated(id)) return false
         radii[id]=0.6f
+        checkpointId=id
         progressListener?.invoke(progress())
         return true
     }

@@ -1,70 +1,113 @@
 package com.example.ui
 
+import android.graphics.Paint
+import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.engine.GameEngine
 import com.example.engine.GenesisLayout
 import com.example.engine.GenesisTraversal
 import com.example.ui.components.ControlButton
+import kotlin.math.ceil
+import kotlin.math.floor
 
-/** Offline district overview: deck contours, lift links, restored areas, and player.
- * Unrestored source positions are discovered through exploration, not spoiled here. */
+/** Overview plus readable local floor maps. Unrestored sources remain undisclosed. */
 @Composable
 fun GenesisMap(engine: GameEngine, modifier: Modifier = Modifier) {
-    var floor by remember { mutableIntStateOf(engine.currentFloorIndex) }
+    var deckIndex by remember { mutableIntStateOf(engine.currentFloorIndex) }
+    var region by remember { mutableIntStateOf(engine.genesisDistrict().id) }
     val world=engine.genesis ?: return
-    Column(modifier,verticalArrangement=Arrangement.spacedBy(6.dp)) {
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-            for(i in 0..2) ControlButton("F$i",if(i==floor) CyberGreen else CyberCyan,Modifier.weight(1f)) { floor=i }
+    val paint=remember { Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color=android.graphics.Color.LTGRAY
+        typeface=Typeface.MONOSPACE
+        textAlign=Paint.Align.CENTER
+    } }
+    Column(modifier,verticalArrangement=Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+            ControlButton("WORLD",if(region==-1) CyberGreen else CyberCyan,Modifier.weight(1f)) { region=-1 }
+            for(d in GenesisLayout.districts)
+                ControlButton(d.name.uppercase(),if(region==d.id) CyberGreen else CyberCyan,Modifier.weight(1f)) { region=d.id }
         }
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+            for(i in 0..2) ControlButton("F$i",if(i==deckIndex) CyberGreen else CyberCyan,Modifier.weight(1f)) { deckIndex=i }
+        }
+        if(region==1 && deckIndex==2) Text("Foundry has two decks. F2 connects Genesis and Nursery.",color=Color.LightGray,fontSize=11.sp)
         Canvas(Modifier.weight(1f).fillMaxWidth().background(Color.Black)) {
-            val scale=minOf(size.width,size.height)/70f
+            val margin=if(region==-1) 5f else 8f
+            val selected=GenesisLayout.districts.firstOrNull { it.id==region }?.bounds
+            val minX=(selected?.x1 ?: GenesisLayout.minCoordinate.toFloat())-margin
+            val maxX=(selected?.x2 ?: GenesisLayout.maxCoordinate.toFloat())+margin
+            val minZ=(selected?.z1 ?: GenesisLayout.minCoordinate.toFloat())-margin
+            val maxZ=(selected?.z2 ?: GenesisLayout.maxCoordinate.toFloat())+margin
+            val cx=(minX+maxX)*0.5f; val cz=(minZ+maxZ)*0.5f
+            val scale=minOf(size.width/(maxX-minX),size.height/(maxZ-minZ))
             val origin=Offset(size.width/2,size.height/2)
-            fun p(x:Float,z:Float)=Offset(origin.x+x*scale,origin.y-z*scale)
-            for(deck in GenesisLayout.platforms[floor]) {
-                val pos=p(deck.x1,deck.z2); val sz=Size((deck.x2-deck.x1)*scale,(deck.z2-deck.z1)*scale)
-                drawRect(Color(0xFF18333A),pos,sz)
-                drawRect(CyberCyan.copy(alpha=0.6f),pos,sz,style=Stroke(1f))
-            }
-            for(source in GenesisLayout.sources) {
-                val radius=world.radius(source.id)
-                if(radius>0f) {
-                    // Limit shading to walkable platforms by drawing only supported coarse cells.
-                    for(x in -31..31 step 2) for(z in -31..31 step 2) {
+            fun p(x:Float,z:Float)=Offset(origin.x+(x-cx)*scale,origin.y-(z-cz)*scale)
+            fun pointVisible(x:Float,z:Float)=x in minX..maxX && z in minZ..maxZ
+            clipRect {
+                for(deck in GenesisLayout.platforms[deckIndex]) {
+                    val pos=p(deck.x1,deck.z2); val sz=Size((deck.x2-deck.x1)*scale,(deck.z2-deck.z1)*scale)
+                    drawRect(Color(0xFF18333A),pos,sz)
+                    drawRect(CyberCyan.copy(alpha=0.55f),pos,sz,style=Stroke(1f))
+                }
+                for(source in GenesisLayout.sources) {
+                    val radius=world.radius(source.id)
+                    if(radius<=0f) continue
+                    // Iterate only the visible intersection of this source's field and the map.
+                    val x0=floor(maxOf(minX,source.x-radius)/2f).toInt()*2
+                    val x1=ceil(minOf(maxX,source.x+radius)/2f).toInt()*2
+                    val z0=floor(maxOf(minZ,source.z-radius)/2f).toInt()*2
+                    val z1=ceil(minOf(maxZ,source.z+radius)/2f).toInt()*2
+                    for(x in x0..x1 step 2) for(z in z0..z1 step 2) {
                         val dx=x-source.x; val dz=z-source.z
-                        if(dx*dx+dz*dz<=radius*radius && !GenesisLayout.isBlocked(x.toFloat(),z.toFloat(),floor)) {
+                        if(dx*dx+dz*dz<=radius*radius && !GenesisLayout.isBlocked(x.toFloat(),z.toFloat(),deckIndex))
                             drawRect(CyberGreen.copy(alpha=0.22f),p(x-0.9f,z+0.9f),Size(1.8f*scale,1.8f*scale))
-                        }
                     }
-                    if(source.floor==floor) drawCircle(CyberGreen,4.dp.toPx(),p(source.x,source.z))
+                    if(source.floor==deckIndex && pointVisible(source.x,source.z))
+                        drawCircle(CyberGreen,3.dp.toPx(),p(source.x,source.z))
+                }
+                for(wall in GenesisLayout.walls) if(wall.floor==deckIndex)
+                    drawLine(Color.LightGray,p(wall.x1,wall.z1),p(wall.x2,wall.z2),1.6f)
+                for(c in GenesisTraversal.connectors) if(c.lower==deckIndex || c.upper==deckIndex) {
+                    val a=c.point(0f); val b=c.point(c.length)
+                    drawLine(CyberMagenta.copy(alpha=0.75f),p(a.x,a.z),p(b.x,b.z),3.dp.toPx())
+                    val landing=if(deckIndex==c.lower) a else b
+                    drawCircle(CyberMagenta,2.5.dp.toPx(),p(landing.x,landing.z))
+                }
+                for(lift in GenesisLayout.lifts) if(lift.floor==deckIndex) {
+                    val at=p(lift.x,lift.z)
+                    drawRect(CyberCyan,at-Offset(3.dp.toPx(),3.dp.toPx()),Size(6.dp.toPx(),6.dp.toPx()),style=Stroke(1.5f))
+                }
+                for(log in GenesisLayout.records) if(log.floor==deckIndex && log.id in world.journal)
+                    drawCircle(CyberAmber,2.5.dp.toPx(),p(log.x,log.z))
+                if(region==-1) {
+                    paint.textSize=10.dp.toPx()
+                    for(d in GenesisLayout.districts) {
+                        val at=p((d.bounds.x1+d.bounds.x2)*0.5f,(d.bounds.z1+d.bounds.z2)*0.5f)
+                        drawContext.canvas.nativeCanvas.drawText(d.name.uppercase(),at.x,at.y,paint)
+                    }
+                }
+                if(deckIndex==engine.currentFloorIndex && pointVisible(engine.camera.x,engine.camera.z)) {
+                    val at=p(engine.camera.x,engine.camera.z)
+                    drawCircle(Color.White,4.dp.toPx(),at)
+                    val dx=kotlin.math.sin(engine.camera.yaw)*12.dp.toPx()
+                    val dz=kotlin.math.cos(engine.camera.yaw)*12.dp.toPx()
+                    drawLine(Color.White,at,at+Offset(dx,-dz),1.5.dp.toPx())
                 }
             }
-            for(wall in GenesisLayout.walls.filter { it.floor==floor }) drawLine(Color.LightGray,p(wall.x1,wall.z1),p(wall.x2,wall.z2),2f)
-            for(c in GenesisTraversal.connectors.filter { it.lower==floor || it.upper==floor }) {
-                val a=c.point(0f); val b=c.point(c.length)
-                drawLine(CyberMagenta.copy(alpha=0.75f),p(a.x,a.z),p(b.x,b.z),4.dp.toPx())
-                val landing=if(floor==c.lower) a else b
-                drawCircle(CyberMagenta,3.dp.toPx(),p(landing.x,landing.z))
-            }
-            for(lift in GenesisLayout.lifts.filter { it.floor==floor }) {
-                val at=p(lift.x,lift.z)
-                drawRect(CyberCyan,at-Offset(4.dp.toPx(),4.dp.toPx()),Size(8.dp.toPx(),8.dp.toPx()),style=Stroke(2f))
-            }
-            for(log in GenesisLayout.records.filter { it.floor==floor && it.id in world.journal })
-                drawCircle(CyberAmber,3.dp.toPx(),p(log.x,log.z))
-            if(floor==engine.currentFloorIndex) drawCircle(Color.White,4.dp.toPx(),p(engine.camera.x,engine.camera.z))
         }
-        Text("White: you  ·  Cyan: lift  ·  Pink: stairs/ramp  ·  Green: restored  ·  Amber: log",color=Color.LightGray,fontSize=11.sp)
+        Text("White: you · Cyan: lift · Pink: ramp/stair · Green: restored · Amber: read log",color=Color.LightGray,fontSize=10.sp)
     }
 }

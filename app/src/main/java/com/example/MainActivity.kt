@@ -28,11 +28,13 @@ class MainActivity : ComponentActivity() {
         val prefs=getSharedPreferences("genesis_world_v1",MODE_PRIVATE)
         val progress=GenesisProgress(
             prefs.getStringSet("sources",emptySet())?.toSet() ?: emptySet(),
-            prefs.getStringSet("journal",emptySet())?.toSet() ?: emptySet()
+            prefs.getStringSet("journal",emptySet())?.toSet() ?: emptySet(),
+            prefs.getString("checkpoint",null)
         )
         GameEngine(genesisMode=true,initialProgress=progress).also { engine ->
             engine.setGenesisProgressListener { p ->
-                prefs.edit().putStringSet("sources",p.sources).putStringSet("journal",p.journal).apply()
+                prefs.edit().putStringSet("sources",p.sources).putStringSet("journal",p.journal)
+                    .putString("checkpoint",p.checkpoint).apply()
             }
         }
     }

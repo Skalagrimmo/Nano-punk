@@ -161,7 +161,7 @@ fun GameScreen(
 
     if (engine.genesisMode && engine.isGameOver) {
         MenuDialog("CARRIER LOST", onDismiss = {}) {
-            Text("Restored sources and recovered logs are retained.", color=Color.LightGray,fontSize=13.sp)
+            Text("Rematerialize at the last activated source. Restored sources and logs are retained.", color=Color.LightGray,fontSize=13.sp)
             ControlButton("REMATERIALIZE",CyberGreen,Modifier.fillMaxWidth()) { engine.resetGame() }
             ControlButton("RETURN TO TITLE",CyberCyan,Modifier.fillMaxWidth()) { engine.resetGame(); onBackToOnboarding() }
         }
@@ -237,7 +237,8 @@ private fun CompactHud(engine: GameEngine, modifier: Modifier = Modifier) {
                 engine.gameTime
                 engine.localStability()>0.9f
             } }
-            Text("SOURCES ${world.activatedCount}/${world.totalSources} · "+(if(stable) "STABLE" else "UNSTABLE"),
+            val district by remember(engine) { derivedStateOf { engine.gameTime; engine.genesisDistrict().name } }
+            Text("${district.uppercase()} · ${world.activatedCount}/${world.totalSources} · "+(if(stable) "STABLE" else "UNSTABLE"),
                 color=if(stable) CyberGreen else CyberAmber,fontSize=12.sp,maxLines=2)
             Text(signal,color=CyberCyan,fontSize=11.sp,maxLines=2)
         } else if (objective != null) {
@@ -281,7 +282,7 @@ private fun TacticalConsole(
         }
         engine.genesis?.let { world ->
             Text("Sources restored: ${world.activatedCount}/${world.totalSources}",color=CyberGreen,fontSize=14.sp)
-            Text("Find a source. Follow the signals and recovered logs. Lifts, stairs and service ramps connect decks.",color=Color.LightGray,fontSize=13.sp)
+            Text("Find sources across Genesis, Foundry (east) and Nursery (north). Use ground causeways, skybridges, lifts and stairs.",color=Color.LightGray,fontSize=13.sp)
             ControlButton(if(showJournal) "HIDE JOURNAL" else "JOURNAL [${world.journal.size}]",CyberCyan,Modifier.fillMaxWidth()) {
                 showJournal=!showJournal
             }

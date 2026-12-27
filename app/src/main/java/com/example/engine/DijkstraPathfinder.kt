@@ -4,8 +4,11 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 class DijkstraPathfinder(private val level: ProceduralLevel, private val floorY: Float) {
-    private val bound = level.gridBound
-    private val size = (bound * 2).toInt() + 1
+    // Keep the verified legacy Recovery grid; Genesis delegates its expanded
+    // rectangular topology to a separately tested A* navigator.
+    private val districtNavigator=if(level.genesisMode) DistrictNavigator((floorY/6f).toInt()) else null
+    private val bound = if(level.genesisMode) 0f else level.gridBound
+    private val size = if(level.genesisMode) 0 else (bound * 2).toInt() + 1
     private val isWalkable = Array(size) { BooleanArray(size) }
 
     init {
@@ -20,6 +23,7 @@ class DijkstraPathfinder(private val level: ProceduralLevel, private val floorY:
     }
 
     fun isTileWalkable(x: Int, z: Int): Boolean {
+        districtNavigator?.let { return it.walkable(x,z) }
         if (x !in 0 until size || z !in 0 until size) return false
         return isWalkable[x][z]
     }
@@ -29,6 +33,10 @@ class DijkstraPathfinder(private val level: ProceduralLevel, private val floorY:
     }
 
     fun findPath(start: Vector3D, target: Vector3D): List<Vector3D> {
+        districtNavigator?.let { navigator ->
+            val route=navigator.route(start.x,start.z,target.x,target.z)
+            return List(route.size/2) { i -> Vector3D(route[i*2].toFloat(),floorY+1.5f,route[i*2+1].toFloat()) }
+        }
         val startX = ((start.x + bound).coerceIn(0f, bound * 2f).toInt())
         val startZ = ((start.z + bound).coerceIn(0f, bound * 2f).toInt())
         val targetX = ((target.x + bound).coerceIn(0f, bound * 2f).toInt())

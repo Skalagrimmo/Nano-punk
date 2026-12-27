@@ -28,7 +28,10 @@ object GenesisTraversal {
     val connectors=listOf(
         GenesisConnector("west_ramp","West service ramp",0,1,-10.5f,-25f,-10.5f,-7f,1.5f,false),
         GenesisConnector("east_stairs","East maintenance stair",0,1,24.5f,-24f,24.5f,-7f,1.25f,true),
-        GenesisConnector("crown_stairs","Crown access stair",1,2,2.3f,3f,2.3f,16.5f,1.3f,true)
+        GenesisConnector("crown_stairs","Crown access stair",1,2,2.3f,3f,2.3f,16.5f,1.3f,true),
+        GenesisConnector("foundry_ramp","Foundry intake incline",0,1,42f,-11f,56f,-11f,1.5f,false),
+        GenesisConnector("nursery_ramp","Nursery root ramp",0,1,-17f,50f,-17f,66f,1.5f,false),
+        GenesisConnector("nursery_stairs","Canopy gallery stair",1,2,16f,58f,16f,74f,1.4f,true)
     )
 
     /** Entry only from the matching end/deck. A player cannot enter a ramp through a side

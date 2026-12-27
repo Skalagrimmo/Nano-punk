@@ -24,11 +24,11 @@ fun GenesisOnboarding(engine:GameEngine,onStartGame:()->Unit) {
             verticalArrangement=Arrangement.spacedBy(14.dp),horizontalAlignment=Alignment.Start) {
             Text("NANO-PUNK",color=CyberGreen,fontSize=36.sp,fontWeight=FontWeight.Bold,fontFamily=FontFamily.Monospace)
             Text("GOD TECH — NO LIFE",color=CyberAmber,fontSize=16.sp,fontFamily=FontFamily.Monospace)
-            Text("The nanoplague dissolved the district. Find the surviving sources, restore structure, and bring life back.",
+            Text("The nanoplague dissolved the city. Explore Genesis, Foundry and Nursery, restore structure, and bring life back.",
                 color=Color.LightGray,fontSize=15.sp)
             val count=engine.genesis?.activatedCount ?: 0
-            Text("SOURCES RESTORED  $count / 3",color=CyberCyan,fontSize=13.sp)
-            ControlButton(if(count>0) "CONTINUE DISTRICT" else "ENTER DISTRICT",CyberGreen,Modifier.fillMaxWidth(),onClick=onStartGame)
+            Text("SOURCES RESTORED  $count / ${engine.genesis?.totalSources ?: 0}",color=CyberCyan,fontSize=13.sp)
+            ControlButton(if(count>0) "CONTINUE WORLD" else "ENTER WORLD",CyberGreen,Modifier.fillMaxWidth(),onClick=onStartGame)
         }
     }
 }

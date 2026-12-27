@@ -30,16 +30,27 @@ class GameEngine(
     }
     fun genesisSource(id: String) = genesis?.source(id)
     fun genesisRecord(id: String) = genesis?.record(id)
+    fun genesisDistrict() = GenesisLayout.districtAt(camera.x,camera.z)
     fun genesisSignal(): String {
         val world = genesis ?: return ""
         if (world.allActivated) return if (world.allSettled) "ALL SOURCES ONLINE" else "STABILIZING"
-        val dist = GenesisLayout.sources.asSequence().filter { it.floor == currentFloorIndex && !world.isActivated(it.id) }
-            .map { getDistanceToPlayer(Vector3D(it.x,it.floor*6f,it.z)) }.minOrNull()
-        return when {
-            dist == null -> "SEARCH ANOTHER LEVEL"
-            dist < 6f -> "SIGNAL STRONG"
-            dist < 15f -> "SIGNAL MEDIUM"
-            else -> "SIGNAL WEAK"
+        val here=genesisDistrict()
+        val local=GenesisLayout.sources.filter { !world.isActivated(it.id) &&
+            GenesisLayout.districtAt(it.x,it.z).id==here.id }
+        val nearest=local.filter { it.floor==currentFloorIndex }.minByOrNull {
+            getDistanceToPlayer(Vector3D(it.x,it.floor*6f,it.z)) }
+        if(nearest!=null) {
+            val dist=getDistanceToPlayer(Vector3D(nearest.x,nearest.floor*6f,nearest.z))
+            return when { dist<6f -> "SIGNAL STRONG"; dist<15f -> "SIGNAL MEDIUM"; else -> "SIGNAL WEAK" }
+        }
+        if(local.isNotEmpty()) return "SEARCH F${local.first().floor}"
+        val next=GenesisLayout.districts.firstOrNull { d -> GenesisLayout.sources.any {
+            !world.isActivated(it.id) && GenesisLayout.districtAt(it.x,it.z).id==d.id } }
+        return when(next?.id) {
+            0 -> "RETURN TO GENESIS"
+            1 -> if(here.id==0) "FOUNDRY · EAST" else "VIA GENESIS → FOUNDRY"
+            2 -> if(here.id==0) "NURSERY · NORTH" else "VIA GENESIS → NURSERY"
+            else -> "SEARCH OTHER DISTRICT"
         }
     }
     fun localStability(): Float = genesis?.stabilityAt(camera.x,camera.z) ?: 0f
@@ -284,12 +295,22 @@ class GameEngine(
         return closestIndex
     }
 
-    fun getPatrolWaypoints(floorIndex: Int): List<Vector3D> {
+    fun getPatrolWaypoints(floorIndex: Int,home:Vector3D?=null): List<Vector3D> {
         if (genesisMode) {
-            val points = when(floorIndex) {
+            val district=home?.let { GenesisLayout.districtAt(it.x,it.z).id } ?: 0
+            val points = when(district) {
+                1 -> if(floorIndex==0) listOf(66f to -18f,74f to -12f,82f to -16f,86f to -10f)
+                     else listOf(78f to 8f,85f to 8f,88f to 18f,81f to 8f)
+                2 -> when(floorIndex) {
+                    0 -> listOf(16f to 58f,14f to 66f,20f to 68f,16f to 78f)
+                    1 -> listOf(-14f to 60f,-14f to 68f,-14f to 78f,-18f to 65f)
+                    else -> listOf(-14f to 60f,-14f to 68f,-14f to 78f,-8f to 78f)
+                }
+                else -> when(floorIndex) {
                 0 -> listOf(24f to 24f, 24f to 8f, 8f to 26f, 15f to 16f)
                 1 -> listOf(16f to 2f, 21f to 7f, 15f to -3f, 11f to 4f)
                 else -> listOf(4f to 18f, 0f to 17f, 4f to 25f, 0f to 22f)
+                }
             }
             return points.map { Vector3D(it.first, floorIndex*6f+1.5f,it.second) }
         }
@@ -505,6 +526,10 @@ class GameEngine(
                 if (entity.type==EntityType.DRONE && world.stabilityAt(entity.position.x,entity.position.z)>0.95f) entity.active=false
             }
             districtSettled=world.allSettled
+            world.checkpointSource()?.let { anchor ->
+                if(!GenesisLayout.isBlocked(anchor.x,anchor.z,anchor.floor))
+                    camera=Camera(x=anchor.x,y=anchor.floor*6f+1.2f,z=anchor.z,yaw=0f,pitch=0f)
+            }
         }
         isSpatialOpenWorldMode = false
         spatialTelemetry = com.example.spatial.SpatialTelemetry()
@@ -542,7 +567,7 @@ class GameEngine(
         activeTerminal = null
         terminalUnlockedMessage = ""
         gameCompleted = false
-        currentFloorIndex = 0
+        currentFloorIndex = if(genesisMode) getFloorIndexFromY(camera.y) else 0
         activeConnectorId=null
         impulseCooldown=0f
         impulseWaveAge=0f
@@ -701,9 +726,10 @@ class GameEngine(
         val dx = sinYaw * backDistance
         val dz = cosYaw * backDistance
         
-        val b=level.gridBound-1f
-        val candidateX = (camera.x + dx).coerceIn(-b,b)
-        val candidateZ = (camera.z + dz).coerceIn(-b,b)
+        val low=if(genesisMode) GenesisLayout.minCoordinate+1f else -level.gridBound+1f
+        val high=if(genesisMode) GenesisLayout.maxCoordinate-1f else level.gridBound-1f
+        val candidateX = (camera.x + dx).coerceIn(low,high)
+        val candidateZ = (camera.z + dz).coerceIn(low,high)
         if (!level.isBlocked(candidateX,candidateZ,level.floorHeights[currentFloorIndex])) {
             camera.x = candidateX
             camera.z = candidateZ
@@ -857,6 +883,14 @@ class GameEngine(
                         if(slowed) entity.slowTimer=(entity.slowTimer-0.016f).coerceAtLeast(0f)
                         entity.rotationAngle += if(slowed) 0.018f else 0.05f
                         
+                        if(genesisMode) {
+                            val dx=entity.position.x-camera.x; val dz=entity.position.z-camera.z
+                            if(dx*dx+dz*dz>52f*52f) {
+                                if(entity.isAlert) { entity.isAlert=false; dronePaths.remove(entity.id); dronePathIndices.remove(entity.id) }
+                                entity.morphState().advance(0.016f,if(slowed) ImpulseRules.SLOW_MULTIPLIER else 1f,false,0f,0f)
+                                return@forEach
+                            }
+                        }
                         val droneFloorIndex = getFloorIndexFromY(entity.position.y)
                         val playerPos = Vector3D(camera.x, camera.y, camera.z)
                         val sameFloor = (droneFloorIndex == currentFloorIndex)
@@ -926,7 +960,7 @@ class GameEngine(
                             } else {
                                 // Normal patrol waypoint logic
                                 if (path == null || path.isEmpty() || pathIndex >= path.size) {
-                                    val waypoints = getPatrolWaypoints(droneFloorIndex)
+                                    val waypoints = getPatrolWaypoints(droneFloorIndex,entity.startPos)
                                     val currentWpIdx = droneWpIndices[entity.id] ?: -1
                                     val nextWpIdx = (currentWpIdx + 1) % waypoints.size
                                     droneWpIndices[entity.id] = nextWpIdx
@@ -958,11 +992,14 @@ class GameEngine(
                                 val speed = (if (entity.isAlert) 3.2f else 1.8f) * (if(slowed) ImpulseRules.SLOW_MULTIPLIER else 1f)
                                 val step = speed * 0.016f
                                 val ratio = (step / dist).coerceAtMost(1.0f)
-                                entity.position = Vector3D(
-                                    entity.position.x + dx * ratio,
-                                    entity.position.y,
-                                    entity.position.z + dz * ratio
-                                )
+                                val nextX=entity.position.x+dx*ratio
+                                val nextZ=entity.position.z+dz*ratio
+                                if(!genesisMode || !level.isBlocked(nextX,nextZ,droneFloorIndex*6f)) {
+                                    entity.position=Vector3D(nextX,entity.position.y,nextZ)
+                                } else {
+                                    dronePaths.remove(entity.id)
+                                    dronePathIndices.remove(entity.id)
+                                }
                             }
                         }
                         
@@ -1233,11 +1270,22 @@ class GameEngine(
         val decoyDist = 3.0f
         val dx = sinYaw * decoyDist
         val dz = cosYaw * decoyDist
-        val b=level.gridBound-1.5f
-        val spawnX = (camera.x + dx).coerceIn(-b,b)
-        val spawnZ = (camera.z + dz).coerceIn(-b,b)
+        val low=if(genesisMode) GenesisLayout.minCoordinate+1.5f else -level.gridBound+1.5f
+        val high=if(genesisMode) GenesisLayout.maxCoordinate-1.5f else level.gridBound-1.5f
+        var spawnX = (camera.x + dx).coerceIn(low,high)
+        var spawnZ = (camera.z + dz).coerceIn(low,high)
         val currentFloorY = level.floorHeights[currentFloorIndex]
 
+        if(genesisMode) {
+            val targetX=spawnX; val targetZ=spawnZ
+            spawnX=camera.x; spawnZ=camera.z
+            for(i in 1..15) {
+                val t=i/15f
+                val x=camera.x+(targetX-camera.x)*t; val z=camera.z+(targetZ-camera.z)*t
+                if(level.isBlocked(x,z,currentFloorY)) break
+                spawnX=x; spawnZ=z
+            }
+        }
         decoyPosition = Vector3D(spawnX, currentFloorY + 1.2f, spawnZ)
         decoyTimeRemaining = decoyMaxDuration + (upgradeCloakLevel * 2.0f)
         isDecoyActive = true
@@ -1282,35 +1330,25 @@ class GameEngine(
 
     fun updateStealthField() {
         val floorIndex = currentFloorIndex
-        val pathfinder = getPathfinder(floorIndex)
-        
-        val pX = camera.x
-        val pZ = camera.z
-        val b=level.gridBound
-        val gridMax=(b*2).toInt()
-        val centerGx = ((pX + b).coerceIn(0f,b*2).toInt())
-        val centerGz = ((pZ + b).coerceIn(0f,b*2).toInt())
-        
-        var minDistance = 99f
-        
-        // Scan 5x5 grid cells surrounding the player for wireframe geometry / walls
-        for (gx in (centerGx - 2)..(centerGx + 2)) {
-            for (gz in (centerGz - 2)..(centerGz + 2)) {
-                if (gx in 0..gridMax && gz in 0..gridMax) {
-                    if (!pathfinder.isTileWalkable(gx, gz)) {
-                        val tileWorldX = gx - b
-                        val tileWorldZ = gz - b
-                        val dx = pX - tileWorldX
-                        val dz = pZ - tileWorldZ
-                        val dist = kotlin.math.sqrt(dx * dx + dz * dz)
-                        if (dist < minDistance) {
-                            minDistance = dist
-                        }
-                    }
-                }
+        val pX=camera.x; val pZ=camera.z
+        val minCoord=if(genesisMode) GenesisLayout.minCoordinate.toFloat() else -level.gridBound
+        val maxCoord=if(genesisMode) GenesisLayout.maxCoordinate.toFloat() else level.gridBound
+        val gridMax=(maxCoord-minCoord).toInt()
+        val centerGx=((pX-minCoord).coerceIn(0f,gridMax.toFloat())).toInt()
+        val centerGz=((pZ-minCoord).coerceIn(0f,gridMax.toFloat())).toInt()
+        var minDistance=99f
+        val pathfinder=if(genesisMode) null else getPathfinder(floorIndex)
+        for(gx in centerGx-2..centerGx+2) for(gz in centerGz-2..centerGz+2) {
+            if(gx !in 0..gridMax || gz !in 0..gridMax) continue
+            val tileX=gx+minCoord; val tileZ=gz+minCoord
+            val blocked=if(genesisMode) level.isBlocked(tileX,tileZ,level.floorHeights[floorIndex])
+                else !pathfinder!!.isTileWalkable(gx,gz)
+            if(blocked) {
+                val dx=pX-tileX; val dz=pZ-tileZ
+                minDistance=minOf(minDistance,sqrt(dx*dx+dz*dz))
             }
         }
-        
+
         // Check distance to nearby wireframe interactive structures & obstacles (Terminals, Doors, Elevators, Forcefields)
         level.entities.forEach { entity ->
             if (entity.active && (entity.type == EntityType.TERMINAL || entity.type == EntityType.DOOR || entity.type == EntityType.ELEVATOR || entity.type == EntityType.FORCEFIELD)) {

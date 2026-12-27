@@ -12,7 +12,7 @@ import kotlin.math.abs
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[28])
 class GenesisArchitectureTest {
-    @Test fun allThreeConnectorsClimbAndDescendContinuouslyWithoutLifts() {
+    @Test fun allSixConnectorsClimbAndDescendContinuouslyWithoutLifts() {
         for(c in GenesisTraversal.connectors) {
             val engine=GameEngine(true)
             val start=c.point(-0.5f)

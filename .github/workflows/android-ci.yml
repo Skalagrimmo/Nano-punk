@@ -29,6 +29,11 @@ jobs:
           mkdir -p "$RUNNER_TEMP/morphogenesis-check"
           javac --release 11 -d "$RUNNER_TEMP/morphogenesis-check" app/src/main/java/com/example/engine/Morphogenesis.java tools/MorphogenesisCheck.java
           java -cp "$RUNNER_TEMP/morphogenesis-check" MorphogenesisCheck
+      - name: Verify standalone Districts topology and pathfinding
+        run: |
+          mkdir -p "$RUNNER_TEMP/districts-check"
+          javac --release 11 -d "$RUNNER_TEMP/districts-check" app/src/main/java/com/example/engine/DistrictPlan.java app/src/main/java/com/example/engine/DistrictNavigator.java tools/DistrictsCheck.java
+          java -cp "$RUNNER_TEMP/districts-check" DistrictsCheck
       - uses: gradle/actions/setup-gradle@v4
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
@@ -65,7 +70,7 @@ jobs:
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: Nano-punk-v0.3.3-morphogenesis-debug
+          name: Nano-punk-v0.4.0-districts-debug
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
       - name: Run regression tests

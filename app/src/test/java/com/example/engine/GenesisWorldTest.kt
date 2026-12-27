@@ -90,13 +90,69 @@ class GenesisWorldTest {
         assertEquals(1,restored.genesis!!.activatedCount)
         assertEquals(1f,restored.genesis!!.stabilityAt(0f,25f),0.01f)
         assertTrue("log_crown" in restored.genesis!!.journal)
-        for(id in listOf("source_conduit","source_archive")) {
+        for(id in GenesisLayout.sources.map { it.id }.filter { it!="source_crown" }) {
             val entity=moveTo(restored,id)
             assertTrue(restored.interactWithTarget())
             assertTrue(restored.tryOverrideTerminal(entity))
         }
         repeat(300) { restored.genesis!!.tick(0.016f) }
         assertTrue(restored.genesis!!.allSettled)
+        assertEquals(7,restored.genesis!!.activatedCount)
         assertFalse("Continued exploration is allowed",restored.gameCompleted)
+    }
+
+    @Test fun crossingDistrictsIsContinuousOnGroundAndUpperBridges() {
+        val engine=GameEngine(true)
+        fun pose(f:Int,x:Float,z:Float,yaw:Float) {
+            engine.currentFloorIndex=f
+            engine.camera.x=x;engine.camera.z=z;engine.camera.y=f*6f+1.2f;engine.camera.yaw=yaw
+        }
+        pose(0,30f,0f,(Math.PI/2).toFloat())
+        repeat(90) { engine.movePlayer(1f,0f) }
+        assertTrue(engine.camera.x>43f)
+        assertEquals(1,engine.genesisDistrict().id)
+        assertEquals(1.2f,engine.camera.y,0.001f)
+        repeat(90) { engine.movePlayer(-1f,0f) }
+        assertEquals(0,engine.genesisDistrict().id)
+        pose(0,0f,30f,0f)
+        repeat(90) { engine.movePlayer(1f,0f) }
+        assertTrue(engine.camera.z>43f);assertEquals(2,engine.genesisDistrict().id)
+        pose(1,25f,8f,(Math.PI/2).toFloat())
+        repeat(145) { engine.movePlayer(1f,0f) }
+        assertTrue(engine.camera.x>46f);assertEquals(1,engine.currentFloorIndex)
+        assertEquals(7.2f,engine.camera.y,0.001f)
+        pose(1,0f,26f,0f)
+        repeat(155) { engine.movePlayer(1f,0f) }
+        assertTrue(engine.camera.z>49f);assertEquals(2,engine.genesisDistrict().id)
+        pose(2,0f,28f,0f)
+        repeat(140) { engine.movePlayer(1f,0f) }
+        assertTrue(engine.camera.z>48f);assertEquals(2,engine.currentFloorIndex)
+        pose(0,36f,0f,0f)
+        repeat(50) { engine.movePlayer(1f,0f) }
+        assertTrue("Unsupported bridge edge blocks movement",engine.camera.z<=4.76f)
+    }
+
+    @Test fun oldSaveKeepsThreeRestoredSourcesAndNewCheckpointSurvivesRestart() {
+        val old=GenesisProgress(setOf("source_archive","source_conduit","source_crown"),setOf("log_first"))
+        val engine=GameEngine(true,old)
+        val world=engine.genesis!!
+        assertEquals(3,world.activatedCount)
+        assertEquals(7,world.totalSources)
+        assertFalse(world.allActivated)
+        assertTrue("log_first" in world.journal)
+        assertEquals(0,engine.currentFloorIndex)
+        var saved=old
+        engine.setGenesisProgressListener { saved=it }
+        val anchor=moveTo(engine,"source_canopy")
+        assertTrue(engine.interactWithTarget())
+        assertTrue(engine.tryOverrideTerminal(anchor))
+        assertEquals("source_canopy",saved.checkpoint)
+        val restored=GameEngine(true,saved)
+        assertEquals(4,restored.genesis!!.activatedCount)
+        assertEquals(2,restored.currentFloorIndex)
+        assertEquals(14f,restored.camera.x,0.001f)
+        assertEquals(78f,restored.camera.z,0.001f)
+        assertTrue("log_first" in restored.genesis!!.journal)
+        assertFalse(restored.level.entities.first { it.id=="source_canopy" }.active)
     }
 }

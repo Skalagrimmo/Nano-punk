@@ -8,6 +8,7 @@ import com.example.engine.GameEngine
 import com.example.engine.GenesisLayout
 import com.example.engine.Line3D
 import com.example.engine.Vector3D
+import kotlin.math.floor
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -45,7 +46,10 @@ internal class GenesisPhotonics {
     }
     private var layout:List<Line3D>?=null
     private var first:Line3D?=null
-    private var edges=emptyList<Edge>()
+    private var edgeCount=0
+    private var buckets=emptyMap<Long,List<Edge>>()
+    private fun cell(v:Float) = floor(v/16f).toInt()
+    private fun key(x:Int,z:Int) = (x.toLong() shl 32) or (z.toLong() and 0xffffffffL)
     private val radii=FloatArray(GenesisLayout.sources.size)
     private val limits=FloatArray(radii.size) { GenesisLayout.sources[it].radius }
     private var frame=0L
@@ -55,10 +59,15 @@ internal class GenesisPhotonics {
     private val ringSin=FloatArray(41) { sin(it*6.2831853f/40f) }
 
     private fun cache(lines:List<Line3D>) {
-        if(layout===lines && first===lines.firstOrNull() && edges.size==lines.size) return
+        if(layout===lines && first===lines.firstOrNull() && edgeCount==lines.size) return
         val vertices=HashMap<Vector3D,Vertex>()
         fun vertex(pos:Vector3D)=vertices.getOrPut(pos) { Vertex(pos) }
-        edges=lines.map { Edge(vertex(it.start),vertex(it.end),it.colorType) }
+        val chunks=HashMap<Long,MutableList<Edge>>()
+        for(line in lines) {
+            val edge=Edge(vertex(line.start),vertex(line.end),line.colorType)
+            chunks.getOrPut(key(cell(edge.center.x),cell(edge.center.z))) { mutableListOf() }.add(edge)
+        }
+        buckets=chunks; edgeCount=lines.size
         layout=lines; first=lines.firstOrNull()
     }
 
@@ -87,7 +96,10 @@ internal class GenesisPhotonics {
         timeSinY=sin(time*1.7f); timeCosY=cos(time*1.7f)
         val carrierSin=sin(time*1.2f); val carrierCos=cos(time*1.2f)
         var glows=0
-        for(e in edges) {
+        val reach=PhotonField.DRAW_DISTANCE
+        for(cx in cell(camera.x-reach)..cell(camera.x+reach)) for(cz in cell(camera.z-reach)..cell(camera.z+reach)) {
+            val chunk=buckets[key(cx,cz)] ?: continue
+            for(e in chunk) {
             val dx=e.center.x-camera.x; val dz=e.center.z-camera.z
             if(dx*dx+dz*dz>PhotonField.DRAW_DISTANCE*PhotonField.DRAW_DISTANCE) continue
             if(!camera.isSphereInFrustum(e.center,e.radius,w,h)) continue
@@ -112,6 +124,7 @@ internal class GenesisPhotonics {
             }
             val width=if(e.material==4) 2f else if(e.material==1) 1.6f else 1.15f
             ds.drawLine(color,start,end,strokeWidth=width+front*0.55f)
+            }
         }
         renderSources(ds,engine,w,h)
     }
@@ -124,6 +137,9 @@ internal class GenesisPhotonics {
             val source=GenesisLayout.sources[i]
             val r=radii[i]
             if(r<=0f) continue
+            val sourceDX=source.x-camera.x; val sourceDZ=source.z-camera.z
+            val reach=PhotonField.DRAW_DISTANCE+r
+            if(sourceDX*sourceDX+sourceDZ*sourceDZ>reach*reach) continue
             // The field reaches across levels according to the world rules,
             // but its visible contour belongs only on supported floor surfaces.
             if(r<source.radius) {
