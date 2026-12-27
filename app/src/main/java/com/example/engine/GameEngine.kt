@@ -18,7 +18,32 @@ data class GameObjective(
     val targetEntityId: String? = null
 )
 
-class GameEngine {
+class GameEngine(
+    val genesisMode: Boolean = false,
+    initialProgress: GenesisProgress = GenesisProgress()
+) {
+    val genesis = if (genesisMode) GenesisWorld(initialProgress) else null
+    private var districtSettled = false
+    fun genesisProgress(): GenesisProgress = genesis?.progress() ?: GenesisProgress()
+    fun setGenesisProgressListener(listener: (GenesisProgress) -> Unit) {
+        genesis?.progressListener = listener
+    }
+    fun genesisSource(id: String) = genesis?.source(id)
+    fun genesisRecord(id: String) = genesis?.record(id)
+    fun genesisSignal(): String {
+        val world = genesis ?: return ""
+        if (world.allActivated) return if (world.allSettled) "ALL SOURCES ONLINE" else "STABILIZING"
+        val dist = GenesisLayout.sources.asSequence().filter { it.floor == currentFloorIndex && !world.isActivated(it.id) }
+            .map { getDistanceToPlayer(Vector3D(it.x,it.floor*6f,it.z)) }.minOrNull()
+        return when {
+            dist == null -> "SEARCH ANOTHER LEVEL"
+            dist < 6f -> "SIGNAL STRONG"
+            dist < 15f -> "SIGNAL MEDIUM"
+            else -> "SIGNAL WEAK"
+        }
+    }
+    fun localStability(): Float = genesis?.stabilityAt(camera.x,camera.z) ?: 0f
+
     // Player Camera State
     var camera by mutableStateOf(Camera(x = 0f, y = 1.2f, z = -12f, yaw = 0f, pitch = 0f))
     var gameTime by mutableFloatStateOf(0f)
@@ -198,7 +223,7 @@ class GameEngine {
     }
     
     // Dynamic Level & Open-World Spatial Engine
-    val level = ProceduralLevel()
+    val level = ProceduralLevel(genesisMode)
     val worldGenerationPlugin = WorldGenerationPlugin(level)
     val openWorldEngine = com.example.spatial.OpenWorldEngine()
     var isSpatialOpenWorldMode by mutableStateOf(false)
@@ -239,6 +264,14 @@ class GameEngine {
     }
 
     fun getPatrolWaypoints(floorIndex: Int): List<Vector3D> {
+        if (genesisMode) {
+            val points = when(floorIndex) {
+                0 -> listOf(24f to 24f, 24f to 8f, 8f to 26f, 15f to 16f)
+                1 -> listOf(16f to 2f, 21f to 7f, 15f to -3f, 11f to 4f)
+                else -> listOf(4f to 18f, 0f to 17f, 4f to 25f, 0f to 22f)
+            }
+            return points.map { Vector3D(it.first, floorIndex*6f+1.5f,it.second) }
+        }
         return when (floorIndex) {
             0 -> listOf(
                 Vector3D(-10f, 1.5f, 10f),
@@ -276,7 +309,7 @@ class GameEngine {
         val steps = kotlin.math.ceil(dist / 0.15f).toInt().coerceAtLeast(1)
         for (i in 1 until steps) {
             val t = i.toFloat() / steps
-            if (LevelLayout.isBlocked(dronePos.x + dx * t, dronePos.z + dz * t)) return false
+            if (level.isBlocked(dronePos.x + dx * t, dronePos.z + dz * t, level.floorHeights[floorIndex])) return false
         }
         return true
     }
@@ -290,6 +323,13 @@ class GameEngine {
 
     fun initObjectives() {
         objectives.clear()
+        if (genesisMode) {
+            activeObjectiveIndex = 0
+            showObjectiveNotification = false
+            objectiveNotification = null
+            objectiveNotificationSubtitle = null
+            return
+        }
         objectives.add(
             GameObjective(
                 id = "decrypt_f0",
@@ -372,6 +412,7 @@ class GameEngine {
     }
 
     private fun checkObjectiveProgress() {
+        if (genesisMode) return
         val objective = objectives.getOrNull(activeObjectiveIndex) ?: return
         if (objective.floorIndex != currentFloorIndex || objective.targetEntityId == "elevator_center") return
         val target = level.entities.firstOrNull { it.id == objective.targetEntityId } ?: return
@@ -380,6 +421,7 @@ class GameEngine {
 
     /** One authoritative terminal action, including its cost and associated barrier. */
     fun tryOverrideTerminal(terminal: GameEntity): Boolean {
+        if (genesisMode) return activateGenesisSource(terminal)
         if (isGameOver || isPaused || gameCompleted || activeTerminal !== terminal ||
             !terminal.active || terminal.type != EntityType.TERMINAL ||
             !LevelLayout.isOnFloor(terminal.position.y, level.floorHeights[currentFloorIndex]) ||
@@ -400,11 +442,49 @@ class GameEngine {
         return true
     }
 
+    /** Open authored information or a source. No AI/network dependency. */
+    fun interactWithTarget(): Boolean {
+        if (isGameOver || gameCompleted || isPaused || activeTerminal != null) return false
+        val target=getTargetEntityInRange() ?: return false
+        setMovementInput(0f,0f)
+        if (target.type == EntityType.ELEVATOR) { tryActivateElevator(); return true }
+        if (target.type != EntityType.TERMINAL) return false
+        activeTerminal=target
+        if (genesis?.read(target.id)==true) addLog("ARCHIVE RECOVERED: ${target.name}")
+        triggerMenuHaptic(0.8f)
+        AudioSynth.playSound(SoundType.SCANNER)
+        return true
+    }
+
+    private fun activateGenesisSource(terminal: GameEntity): Boolean {
+        val world=genesis ?: return false
+        if (isGameOver || isPaused || activeTerminal !== terminal || !terminal.active ||
+            world.source(terminal.id)==null || world.isActivated(terminal.id) ||
+            getTargetEntityInRange() !== terminal) return false
+        if (!world.activate(terminal.id)) return false
+        terminal.active=false
+        activeTerminal=null
+        restoreWillpower(25f)
+        naniteCoresEarned++
+        addLog("SOURCE ONLINE: ${terminal.name}")
+        notifyPlayer("SOURCE ONLINE", "Stabilization wave spreading")
+        AudioSynth.playSound(SoundType.REBOOT)
+        return true
+    }
+
     fun resetGame() {
-        camera = Camera(x = 0f, y = 1.2f, z = -12f, yaw = 0f, pitch = 0f)
+        camera = Camera(x = 0f, y = 1.2f, z = if (genesisMode) -28f else -12f, yaw = 0f, pitch = 0f)
         level.generate(1337L)
         worldGenerationPlugin.clear()
-        worldGenerationPlugin.update(camera.x, camera.z)
+        if (!genesisMode) worldGenerationPlugin.update(camera.x, camera.z)
+        genesis?.let { world ->
+            world.restoreSettled()
+            level.entities.forEach { entity ->
+                if (world.isActivated(entity.id)) entity.active=false
+                if (entity.type==EntityType.DRONE && world.stabilityAt(entity.position.x,entity.position.z)>0.95f) entity.active=false
+            }
+            districtSettled=world.allSettled
+        }
         isSpatialOpenWorldMode = false
         spatialTelemetry = com.example.spatial.SpatialTelemetry()
         gameTime = 0f
@@ -496,7 +576,7 @@ class GameEngine {
             camera.z = newZ
         } else {
             // Wall & Bounds Collision detection
-            if (newX in -19.5f..19.5f && newZ in -19.5f..19.5f) {
+            if (genesisMode || (newX in -19.5f..19.5f && newZ in -19.5f..19.5f)) {
                 // Check partition boundaries (rooms)
                 if (!checkWallCollision(newX, camera.z, currentFloorY)) {
                     camera.x = newX
@@ -524,11 +604,25 @@ class GameEngine {
 
     // Wall collision checking on horizontal plane
     private fun checkWallCollision(x: Float, z: Float, y: Float): Boolean =
-        LevelLayout.isBlocked(x, z)
+        level.isBlocked(x,z,y)
 
     // Process elevator activation
     fun tryActivateElevator() {
         if (isGameOver || gameCompleted || isPaused || activeTerminal != null) return
+        if (genesisMode) {
+            val target = getTargetEntityInRange() ?: return
+            val lift = GenesisLayout.lifts.firstOrNull { it.id == target.id && it.floor == currentFloorIndex } ?: return
+            val destY = level.floorHeights[lift.destination]
+            if (level.isBlocked(lift.x,lift.z,destY)) return
+            setMovementInput(0f,0f)
+            currentFloorIndex=lift.destination
+            camera.x=lift.x; camera.z=lift.z; camera.y=destY+1.2f
+            lastPositionX=camera.x; lastPositionZ=camera.z
+            stationaryRecoveryPosX=camera.x; stationaryRecoveryPosZ=camera.z
+            notifyPlayer("LEVEL F${lift.destination}", "Lift transfer complete")
+            AudioSynth.playSound(SoundType.SCANNER)
+            return
+        }
         val elevator = level.entities.firstOrNull { it.type == EntityType.ELEVATOR && it.active } ?: return
         if (getDistanceToPlayer(elevator.position) >= elevator.range) return
         val objective = objectives.getOrNull(activeObjectiveIndex)
@@ -562,9 +656,10 @@ class GameEngine {
         val dx = sinYaw * backDistance
         val dz = cosYaw * backDistance
         
-        val candidateX = (camera.x + dx).coerceIn(-19f, 19f)
-        val candidateZ = (camera.z + dz).coerceIn(-19f, 19f)
-        if (!LevelLayout.isBlocked(candidateX, candidateZ)) {
+        val b=level.gridBound-1f
+        val candidateX = (camera.x + dx).coerceIn(-b,b)
+        val candidateZ = (camera.z + dz).coerceIn(-b,b)
+        if (!level.isBlocked(candidateX,candidateZ,level.floorHeights[currentFloorIndex])) {
             camera.x = candidateX
             camera.z = candidateZ
         }
@@ -584,8 +679,18 @@ class GameEngine {
         return level.entities.asSequence().filter {
             it.active && (it.type == EntityType.TERMINAL || it.type == EntityType.ELEVATOR) &&
                 LevelLayout.isOnFloor(it.position.y, currentFloorY) &&
-                getDistanceToPlayer(it.position) < it.range
+                getDistanceToPlayer(it.position) < it.range &&
+                (!genesisMode || hasInteractionPath(it.position, currentFloorY))
         }.minByOrNull { getDistanceToPlayer(it.position) }
+    }
+
+    private fun hasInteractionPath(pos: Vector3D, floorY: Float): Boolean {
+        val steps=kotlin.math.ceil(getDistanceToPlayer(pos)/0.2f).toInt().coerceAtLeast(1)
+        for(i in 1 until steps) {
+            val t=i.toFloat()/steps
+            if(level.isBlocked(camera.x+(pos.x-camera.x)*t,camera.z+(pos.z-camera.z)*t,floorY,0.15f)) return false
+        }
+        return true
     }
 
     // Standard tick update loop (runs on game coroutine)
@@ -606,7 +711,7 @@ class GameEngine {
         // Collision diagnostics only; no per-frame Logcat spam.
         val currentFloorY = level.floorHeights[currentFloorIndex]
         val isColliding = checkWallCollision(camera.x, camera.z, currentFloorY)
-        if (isColliding) {
+        if (isColliding && !genesisMode) {
             android.util.Log.w("GameEngine", "BOUNDARY_COLLISION - Player is colliding with wall boundary at x=${camera.x}, z=${camera.z}")
         }
 
@@ -621,7 +726,7 @@ class GameEngine {
                 isPlayerStuck = false
             } else {
                 // Trying to move but trapped/stuck
-                if (now - lastPositionChangeTime > 2000) {
+                if (!genesisMode && now - lastPositionChangeTime > 2000) {
                     android.util.Log.w("GameEngine", "AUTO_RECOVERY - Player stuck at (${camera.x}, ${camera.z}) for 2s. Executing auto-recovery.")
                     isPlayerStuck = true
                     recoverPlayerPosition()
@@ -634,7 +739,16 @@ class GameEngine {
             lastPositionChangeTime = now
         }
 
-        worldGenerationPlugin.update(camera.x, camera.z, this)
+        if (!genesisMode) worldGenerationPlugin.update(camera.x, camera.z, this)
+        genesis?.let { world ->
+            world.tick(0.016f)
+            if (world.allSettled && !districtSettled) {
+                districtSettled=true
+                notifyPlayer("ALL SOURCES ONLINE", "Life signals returning. Explore freely.")
+                addLog("GOD TECH — LIFE RETURNS")
+            }
+            if (localStability()>0.9f) restoreWillpower(0.10f)
+        }
 
         // Update Stealth Field visibility manager based on proximity to wireframe obstacles
         updateStealthField()
@@ -675,6 +789,12 @@ class GameEngine {
 
             when (entity.type) {
                 EntityType.DRONE -> {
+                    if (genesisMode && (genesis?.stabilityAt(entity.position.x,entity.position.z) ?: 0f)>0.95f) {
+                        entity.active=false
+                        entity.isAlert=false
+                        dronePaths.remove(entity.id)
+                        return@forEach
+                    }
                     if (entity.stunTimer > 0f) {
                         // Nanobot entity is stunned by Willpower Surge EMP pulse
                         entity.stunTimer = (entity.stunTimer - 0.016f).coerceAtLeast(0f)
@@ -701,7 +821,7 @@ class GameEngine {
                         }
 
                         var canSeePlayer = false
-                        if (sameFloor && !isInvincible && !isDashing && !canSeeDecoy) {
+                        if (sameFloor && !isInvincible && !isDashing && !canSeeDecoy && (!genesisMode || localStability()<0.9f)) {
                             val d = getDistanceToPlayer(entity.position)
                             val los = hasLineOfSight(entity.position, playerPos, droneFloorIndex)
                             if (los && d < effectiveDetectionRadius) { // Reduced detection radius when near wireframe obstacles
@@ -850,7 +970,7 @@ class GameEngine {
                 d < 5.0f -> 1.0f
                 else -> 0.4f
             }
-            alertProgress = (alertProgress + alertSpeed).coerceAtMost(100f)
+            alertProgress = (alertProgress + alertSpeed * (if (genesisMode) 0.45f else 1f)).coerceAtMost(100f)
             
             // Fills up as player remains in line of sight
             val stealthSpeed = when {
@@ -940,7 +1060,7 @@ class GameEngine {
                     val ratio = step.toFloat() / steps
                     val stepX = startX + dx * ratio
                     val stepZ = startZ + dz * ratio
-                    if (!checkWallCollision(stepX, stepZ, currentFloorY) && stepX in -19.5f..19.5f && stepZ in -19.5f..19.5f) {
+                    if (!checkWallCollision(stepX, stepZ, currentFloorY) && (genesisMode || (stepX in -19.5f..19.5f && stepZ in -19.5f..19.5f))) {
                         camera.x = stepX
                         camera.z = stepZ
                     } else {
@@ -1023,8 +1143,9 @@ class GameEngine {
         val decoyDist = 3.0f
         val dx = sinYaw * decoyDist
         val dz = cosYaw * decoyDist
-        val spawnX = (camera.x + dx).coerceIn(-18.5f, 18.5f)
-        val spawnZ = (camera.z + dz).coerceIn(-18.5f, 18.5f)
+        val b=level.gridBound-1.5f
+        val spawnX = (camera.x + dx).coerceIn(-b,b)
+        val spawnZ = (camera.z + dz).coerceIn(-b,b)
         val currentFloorY = level.floorHeights[currentFloorIndex]
 
         decoyPosition = Vector3D(spawnX, currentFloorY + 1.2f, spawnZ)
@@ -1075,18 +1196,20 @@ class GameEngine {
         
         val pX = camera.x
         val pZ = camera.z
-        val centerGx = ((pX + 20f).coerceIn(0f, 40f).toInt())
-        val centerGz = ((pZ + 20f).coerceIn(0f, 40f).toInt())
+        val b=level.gridBound
+        val gridMax=(b*2).toInt()
+        val centerGx = ((pX + b).coerceIn(0f,b*2).toInt())
+        val centerGz = ((pZ + b).coerceIn(0f,b*2).toInt())
         
         var minDistance = 99f
         
         // Scan 5x5 grid cells surrounding the player for wireframe geometry / walls
         for (gx in (centerGx - 2)..(centerGx + 2)) {
             for (gz in (centerGz - 2)..(centerGz + 2)) {
-                if (gx in 0..40 && gz in 0..40) {
+                if (gx in 0..gridMax && gz in 0..gridMax) {
                     if (!pathfinder.isTileWalkable(gx, gz)) {
-                        val tileWorldX = gx - 20f
-                        val tileWorldZ = gz - 20f
+                        val tileWorldX = gx - b
+                        val tileWorldZ = gz - b
                         val dx = pX - tileWorldX
                         val dz = pZ - tileWorldZ
                         val dist = kotlin.math.sqrt(dx * dx + dz * dz)
@@ -1178,7 +1301,7 @@ class GameEngine {
             baseInterference -= stealthCoverFactor * 15f
         }
 
-        return baseInterference.coerceIn(0f, 100f)
+        return (baseInterference * (if (genesisMode) 1f - localStability()*0.9f else 1f)).coerceIn(0f, 100f)
     }
 
     /**

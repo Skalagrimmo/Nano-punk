@@ -28,6 +28,51 @@ import kotlin.math.sqrt
  */
 object Wireframe3DRenderer {
 
+    /** No screen-space shake in Genesis. Warp is local to unrestored architecture. */
+    private fun renderGenesisArchitecture(ds: DrawScope, engine: GameEngine, time: Float, w: Float, h: Float) {
+        val world=engine.genesis ?: return
+        val camera=engine.camera
+        for (line in engine.level.lines) {
+            val cx=(line.start.x+line.end.x)*0.5f
+            val cy=(line.start.y+line.end.y)*0.5f
+            val cz=(line.start.z+line.end.z)*0.5f
+            val dx=cx-camera.x; val dz=cz-camera.z
+            if (dx*dx+dz*dz>46f*46f) continue
+            val stable=world.stabilityAt(cx,cz)
+            if (line.colorType==4 && stable<0.92f) continue
+            val radius=(line.end-line.start).length()*0.5f
+            if(!camera.isSphereInFrustum(Vector3D(cx,cy,cz),radius+0.3f,w,h)) continue
+            val p1=camera.project(line.start,w,h) ?: continue
+            val p2=camera.project(line.end,w,h) ?: continue
+            val depth=(p1.depth+p2.depth)*0.5f
+            val alpha=(1f-depth/46f).coerceIn(0.10f,1f)
+            val chaos=1f-stable
+            val tone=when {
+                line.colorType==4 -> CyberGreen
+                line.colorType==1 -> androidx.compose.ui.graphics.lerp(CyberAmber,CyberGreen,stable)
+                else -> androidx.compose.ui.graphics.lerp(Color(0xFF8FA7A2),CyberCyan,stable)
+            }
+            // Small coherent world-local waves; identical endpoints get identical offsets.
+            fun wx(p: Vector3D)=sin(time*2.1f+p.x*0.42f+p.z*0.33f)*4.0f*chaos
+            fun wy(p: Vector3D)=cos(time*1.7f+p.y*0.45f+p.z*0.32f)*3.0f*chaos
+            ds.drawLine(tone.copy(alpha=alpha*(0.56f+stable*0.30f)),
+                Offset(p1.x+wx(line.start),p1.y+wy(line.start)),
+                Offset(p2.x+wx(line.end),p2.y+wy(line.end)),strokeWidth=if(line.colorType==4) 2f else 1.15f)
+        }
+        // Visible expanding rings communicate the real stabilization front.
+        for (source in com.example.engine.GenesisLayout.sources) {
+            val r=world.radius(source.id)
+            if(r<=0f || r>=source.radius) continue
+            val y=engine.level.floorHeights[engine.currentFloorIndex]+0.04f
+            for(i in 0 until 40) {
+                val a=i*6.2831853f/40f; val b=(i+1)*6.2831853f/40f
+                val p1=camera.project(Vector3D(source.x+cos(a)*r,y,source.z+sin(a)*r),w,h)
+                val p2=camera.project(Vector3D(source.x+cos(b)*r,y,source.z+sin(b)*r),w,h)
+                if(p1!=null && p2!=null) ds.drawLine(CyberGreen.copy(alpha=0.8f),Offset(p1.x,p1.y),Offset(p2.x,p2.y),2f)
+            }
+        }
+    }
+
     fun renderScene(
         drawScope: DrawScope,
         engine: GameEngine,
@@ -47,6 +92,7 @@ object Wireframe3DRenderer {
 
         // 1. Glowing background grid lines
         val gridSpacing = 40f
+        if (!engine.genesisMode) {
         val maxW = w.toInt()
         val maxH = h.toInt()
         var gx = 0
@@ -70,8 +116,10 @@ object Wireframe3DRenderer {
             gy += gridSpacing.toInt()
         }
 
+        }
+
         // 2. Draw 3D Static Level Wireframe Lines
-        val linesToRender = if (engine.isSpatialOpenWorldMode) {
+        val linesToRender = if (engine.isSpatialOpenWorldMode && !engine.genesisMode) {
             val spatialLines = engine.openWorldEngine.queryVisibleLines(camera, w, h)
             engine.spatialTelemetry = engine.openWorldEngine.telemetry
             spatialLines
@@ -87,9 +135,12 @@ object Wireframe3DRenderer {
             (1.0f - (engine.stealthDetectionMeter / 100f)).coerceIn(0.0f, 0.5f)
         }
 
-        val effGlitch = kotlin.math.max(glitchIntensity, nanobotSignal)
+        val effGlitch = if(engine.genesisMode) 0f else kotlin.math.max(glitchIntensity, nanobotSignal)
 
-        linesToRender.forEach { line ->
+        val genesis = engine.genesis
+        if (genesis != null) {
+            renderGenesisArchitecture(drawScope,engine,time,w,h)
+        } else linesToRender.forEach { line ->
             val cx = (line.start.x + line.end.x) * 0.5f
             val cy = (line.start.y + line.end.y) * 0.5f
             val cz = (line.start.z + line.end.z) * 0.5f
@@ -154,7 +205,7 @@ object Wireframe3DRenderer {
         }
 
         // 2.5 Safe Pathways
-        if (stealthFactor >= 0.5f) {
+        if (!engine.genesisMode && stealthFactor >= 0.5f) {
             val playerPos = Vector3D(camera.x, camera.y - 1.2f, camera.z)
             val elevator = level.entities.firstOrNull { it.type == EntityType.ELEVATOR && it.active }
             val nearestUpgrade = level.entities
@@ -401,7 +452,7 @@ object Wireframe3DRenderer {
                         EntityType.DRONE -> {
                             val isStunned = entity.stunTimer > 0f
                             val droneColor = if (isStunned) CyberAmber else CyberRed
-                            val rad = scaleFactor * 0.4f
+                            val rad = if(engine.genesisMode) 0.62f else scaleFactor * 0.4f
 
                             val cosA = cos(entity.rotationAngle)
                             val sinA = sin(entity.rotationAngle)
@@ -455,7 +506,7 @@ object Wireframe3DRenderer {
                             }
                         }
                         EntityType.TERMINAL -> {
-                            val sz = scaleFactor * 0.3f
+                            val sz = if(engine.genesisMode) 0.48f else scaleFactor * 0.3f
                             val cosA = cos(0.4f)
                             val sinA = sin(0.4f)
                             val corners = arrayOf(
@@ -478,7 +529,7 @@ object Wireframe3DRenderer {
                                 val ep2 = corners[edge.second]
                                 if (ep1 != null && ep2 != null) {
                                     drawScope.drawLine(
-                                        color = CyberAmber.copy(alpha = alpha),
+                                        color = (if (engine.genesisRecord(entity.id)!=null) CyberCyan else CyberAmber).copy(alpha = alpha),
                                         start = Offset(ep1.x + entityJitterOffset, ep1.y),
                                         end = Offset(ep2.x + entityJitterOffset, ep2.y),
                                         strokeWidth = 2f
@@ -505,7 +556,7 @@ object Wireframe3DRenderer {
                             }
                         }
                         EntityType.UPGRADE -> {
-                            val sz = scaleFactor * 0.25f
+                            val sz = if(engine.genesisMode) 0.42f else scaleFactor * 0.25f
                             val cosA = cos(entity.rotationAngle)
                             val sinA = sin(entity.rotationAngle)
                             val oct = arrayOf(
@@ -643,7 +694,7 @@ object Wireframe3DRenderer {
                     if (proj != null) {
                         val (entityLabel, bracketColor) = when (entity.type) {
                             EntityType.DRONE -> Pair("BOT", if (entity.isAlert) CyberRed else CyberMagenta)
-                            EntityType.TERMINAL -> Pair("NODE", CyberAmber)
+                            EntityType.TERMINAL -> when { engine.genesisSource(entity.id)!=null -> Pair("SOURCE",CyberAmber); engine.genesisRecord(entity.id)!=null -> Pair("LOG",CyberCyan); else -> Pair("NODE",CyberAmber) }
                             EntityType.UPGRADE -> Pair("CORE", CyberGreen)
                             EntityType.ELEVATOR -> Pair("LIFT", CyberCyan)
                             EntityType.FORCEFIELD -> Pair("FIELD", CyberAmber)

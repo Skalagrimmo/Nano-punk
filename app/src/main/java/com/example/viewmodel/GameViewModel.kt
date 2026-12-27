@@ -45,7 +45,7 @@ class GameViewModel : ViewModel() {
                 com.example.engine.LevelLayout.isOnFloor(entity.position.y, engine.level.floorHeights[engine.currentFloorIndex]) &&
                 engine.getDistanceToPlayer(entity.position) <= 22f
         }
-        val cost = 14f + count * 3.5f
+        val cost = if (engine.genesisMode) 8f + count * 1.5f else 14f + count * 3.5f
         if (!engine.spendWillpower(cost)) {
             _uiState.update { it.copy(willpower = engine.willpowerAccumulator,
                 statusMessage = "SCAN_FAILED_WILLPOWER_DEPLETED",

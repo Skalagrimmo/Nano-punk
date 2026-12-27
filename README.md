@@ -1,6 +1,6 @@
-# Nano-punk — Touch Lab v0.2.1
+# Nano-punk — Genesis v0.3.0
 
-First-person vector-wireframe stealth RPG for Android. Three floors, six sequential objectives, willpower-powered abilities, security drones, procedural sound, and optional Hivemind conversations (offline fallback included).
+First-person vector-wireframe immersive RPG for Android. **GOD TECH — NO LIFE.** Restore a district damaged by the nanoplague. The legacy Recovery scenario remains in the engine and tests; the Android entry point now opens Genesis.
 
 ## Build
 
@@ -38,6 +38,16 @@ The Kotlin Canvas implementation is the Android runtime. `rust_engine/` is an **
 - Scan, dash and contextual USE/LIFT remain at thumb reach. Objective, floor, Willpower and detection stay in the minimal HUD.
 - The tactical console pauses the game and contains radar, map, ping, decoy, EMP, upgrades and optional diagnostics. Resume to continue. Android Back pauses/resumes or dismisses an open panel.
 - Regression tests verify movement/looking direction, density normalization, simultaneous two-finger movement/looking and release.
+
+## Genesis vertical slice (0.3.0)
+
+- A seamless authored 64 × 64 m district, three elevation levels, two ground/mezzanine lifts, a crown lift, elevated terraces and connected skybridges.
+- Three independent source terminals. Activate in any order, watch a simulation-time radial stability wave, and remain free to explore after all three are online.
+- Stable areas damp noise, restore Willpower and neutralize local hostile drones. Dormant life geometry appears in stable zones. Unrestored outskirts remain available for later expansion.
+- Five offline records are scattered in-world; recovered text is readable in the tactical journal. The signal indicator guides search without an omniscient source marker. The map shows floors, walkable decks, lifts and recovered areas.
+- Source IDs and read records are saved in Android SharedPreferences. Reopening the app or respawning restores completed waves; player position, upgrades and transient AI state are not saved in this slice.
+- Existing mobile touch controls retained; global camera jitter and screen grid disabled in Genesis, local architecture moves subtly until stabilized.
+- Legacy Recovery mode remains in source/tests and in the untouched `audit/recovery` branch. Experimental hybrid renderer is disabled for Genesis because it does not use the same collision layout.
 
 ## Next
 

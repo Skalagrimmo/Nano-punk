@@ -20,10 +20,22 @@ import com.example.engine.GameEngine
 import com.example.engine.SoundType
 import com.example.ui.GameScreen
 import com.example.ui.theme.MyApplicationTheme
-import com.example.ui.OnboardingScreen
+import com.example.ui.GenesisOnboarding
+import com.example.engine.GenesisProgress
 
 class MainActivity : ComponentActivity() {
-    private val gameEngine = GameEngine()
+    private val gameEngine by lazy {
+        val prefs=getSharedPreferences("genesis_world_v1",MODE_PRIVATE)
+        val progress=GenesisProgress(
+            prefs.getStringSet("sources",emptySet())?.toSet() ?: emptySet(),
+            prefs.getStringSet("journal",emptySet())?.toSet() ?: emptySet()
+        )
+        GameEngine(genesisMode=true,initialProgress=progress).also { engine ->
+            engine.setGenesisProgressListener { p ->
+                prefs.edit().putStringSet("sources",p.sources).putStringSet("journal",p.journal).apply()
+            }
+        }
+    }
     private var gameplayActive = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -46,7 +58,8 @@ class MainActivity : ComponentActivity() {
 
                     Crossfade(targetState = currentScreen, label = "ScreenTransition") { screen ->
                         when (screen) {
-                            "onboarding" -> OnboardingScreen(
+                            "onboarding" -> GenesisOnboarding(
+                                engine = gameEngine,
                                 onStartGame = { currentScreen = "game" }
                             )
                             "game" -> GameScreen(
@@ -111,15 +124,7 @@ class MainActivity : ComponentActivity() {
             }
             // Primary Gamepad button A / Spacebar: Interactive Node Overrides
             KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_ENTER -> {
-                val target = gameEngine.getTargetEntityInRange()
-                if (target != null) {
-                    if (target.type == com.example.engine.EntityType.TERMINAL) {
-                        gameEngine.activeTerminal = target
-                        AudioSynth.playSound(SoundType.SCANNER)
-                    } else if (target.type == com.example.engine.EntityType.ELEVATOR) {
-                        gameEngine.tryActivateElevator()
-                    }
-                }
+                gameEngine.interactWithTarget()
                 return true
             }
             // Gamepad Button X / Key F: Trigger radar sensor scanner sweep

@@ -85,7 +85,12 @@ fun MobileTouchControls(
             } }
             if (target != null) {
                 ControlButton(
-                    label = if (target?.type == EntityType.ELEVATOR) "LIFT" else "USE",
+                    label = when {
+                        target?.type==EntityType.ELEVATOR -> "LIFT"
+                        engine.genesisSource(target?.id.orEmpty())!=null -> "SOURCE"
+                        engine.genesisRecord(target?.id.orEmpty())!=null -> "READ"
+                        else -> "USE"
+                    },
                     color = CyberAmber,
                     modifier = Modifier.width(88.dp).testTag("action_override_button"),
                     onClick = onUse

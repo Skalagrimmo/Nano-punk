@@ -63,7 +63,7 @@ fun VectorViewport(
     val buffers = remember { RenderBuffers() }
     val glitchShader = remember { GlitchShader() }
 
-    val totalGlitch = kotlin.math.max(glitchIntensity, nanobotSignal)
+    val totalGlitch = if (engine.genesisMode) 0f else kotlin.math.max(glitchIntensity, nanobotSignal)
     val totalJitterX = if (totalGlitch > 0.05f) {
         sin(time * 30f) * (totalGlitch * 3f) + (if (willpowerInsanity > 0.1f) (sin(time * 42f) * willpowerInsanity * 1f) else 0f)
     } else 0f

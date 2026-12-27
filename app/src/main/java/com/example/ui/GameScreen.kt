@@ -69,19 +69,7 @@ fun GameScreen(
             scanMessage = "Not enough Willpower"
         }
     }
-    fun interact() {
-        val target = engine.getTargetEntityInRange() ?: return
-        engine.setMovementInput(0f, 0f)
-        when (target.type) {
-            EntityType.TERMINAL -> {
-                engine.activeTerminal = target
-                engine.triggerMenuHaptic(1f)
-                AudioSynth.playSound(SoundType.SCANNER)
-            }
-            EntityType.ELEVATOR -> engine.tryActivateElevator()
-            else -> Unit
-        }
-    }
+    fun interact() { engine.interactWithTarget() }
 
     // Fixed 16-ms simulation; no gameplay input while a modal is visible.
     LaunchedEffect(engine) {
@@ -163,13 +151,21 @@ fun GameScreen(
                 }
             }
             engine.activeTerminal?.let {
-                TerminalHackingDialog(engine, it, isTablet)
+                if (engine.genesisMode) GenesisNodeDialog(engine,it)
+                else TerminalHackingDialog(engine, it, isTablet)
             }
-            if (engine.isGameOver) GameOverOverlay(engine, isTablet)
+            if (engine.isGameOver && !engine.genesisMode) GameOverOverlay(engine, isTablet)
             if (engine.gameCompleted) GameSuccessOverlay(engine, isTablet, onBackToOnboarding)
         }
     }
 
+    if (engine.genesisMode && engine.isGameOver) {
+        MenuDialog("CARRIER LOST", onDismiss = {}) {
+            Text("Restored sources and recovered logs are retained.", color=Color.LightGray,fontSize=13.sp)
+            ControlButton("REMATERIALIZE",CyberGreen,Modifier.fillMaxWidth()) { engine.resetGame() }
+            ControlButton("RETURN TO TITLE",CyberCyan,Modifier.fillMaxWidth()) { engine.resetGame(); onBackToOnboarding() }
+        }
+    }
     when (panel) {
         Panel.TOOLS -> TacticalConsole(engine, ::resume,
             onUpgrades = { panel = Panel.UPGRADES }, onMap = { panel = Panel.MAP },
@@ -181,7 +177,8 @@ fun GameScreen(
                 shape = RoundedCornerShape(10.dp)) {
                 Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     ControlButton("BACK", CyberCyan, Modifier.width(96.dp), onClick = { panel = Panel.TOOLS })
-                    Html5TacticalView(engine, Modifier.fillMaxWidth().weight(1f))
+                    if(engine.genesisMode) GenesisMap(engine, Modifier.fillMaxWidth().weight(1f))
+                    else Html5TacticalView(engine, Modifier.fillMaxWidth().weight(1f))
                 }
             }
         }
@@ -229,7 +226,20 @@ private fun CompactHud(engine: GameEngine, modifier: Modifier = Modifier) {
         if (engine.isDetected || engine.alertProgress > 0.5f) {
             Text("ALERT ${engine.alertProgress.toInt()}%", color = CyberRed, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
         }
-        if (objective != null) {
+        val world=engine.genesis
+        if(world!=null) {
+            val signal by remember(engine) { derivedStateOf {
+                engine.gameTime
+                engine.genesisSignal()
+            } }
+            val stable by remember(engine) { derivedStateOf {
+                engine.gameTime
+                engine.localStability()>0.9f
+            } }
+            Text("SOURCES ${world.activatedCount}/${world.totalSources} · "+(if(stable) "STABLE" else "UNSTABLE"),
+                color=if(stable) CyberGreen else CyberAmber,fontSize=12.sp,maxLines=2)
+            Text(signal,color=CyberCyan,fontSize=11.sp,maxLines=2)
+        } else if (objective != null) {
             val title = objective.title.substringAfter(". ")
             Text(if (distance == null) title else "$title · ${distance}m",
                 color = CyberGreen, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -260,11 +270,26 @@ private fun TacticalConsole(
     onAbility: (() -> Unit) -> Unit
 ) {
     var showDetails by remember { mutableStateOf(false) }
+    var showJournal by remember { mutableStateOf(false) }
     MenuDialog("TACTICAL CONSOLE", onClose) {
         ControlButton("RESUME", CyberGreen, Modifier.fillMaxWidth(), onClick = onClose)
         engine.objectives.getOrNull(engine.activeObjectiveIndex)?.let {
             Text(it.title, color = CyberGreen, fontSize = 14.sp)
             Text(it.description, color = Color.LightGray, fontSize = 13.sp)
+        }
+        engine.genesis?.let { world ->
+            Text("Sources restored: ${world.activatedCount}/${world.totalSources}",color=CyberGreen,fontSize=14.sp)
+            Text("Find a source. Follow the signal and recovered logs. Lifts connect levels.",color=Color.LightGray,fontSize=13.sp)
+            ControlButton(if(showJournal) "HIDE JOURNAL" else "JOURNAL [${world.journal.size}]",CyberCyan,Modifier.fillMaxWidth()) {
+                showJournal=!showJournal
+            }
+            if(showJournal) {
+                if(world.journal.isEmpty()) Text("No records recovered.",color=Color.LightGray,fontSize=13.sp)
+                for(id in world.journal) world.record(id)?.let { record ->
+                    Text(record.title,color=CyberAmber,fontSize=13.sp)
+                    Text(record.text,color=Color.LightGray,fontSize=12.sp)
+                }
+            }
         }
         TacticalRadarMap(engine, Modifier.fillMaxWidth().height(138.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -288,7 +313,7 @@ private fun TacticalConsole(
         if (showDetails) {
             Text("FPS ${engine.fps} | MEM ${engine.currentMemory} MB | ENTITIES ${engine.activeEntityCount}",
                 color = Color.LightGray, fontSize = 12.sp)
-            DebugSwitch("Hybrid renderer", engine.isSpatialOpenWorldMode) { engine.isSpatialOpenWorldMode = it }
+            if(!engine.genesisMode) DebugSwitch("Hybrid renderer", engine.isSpatialOpenWorldMode) { engine.isSpatialOpenWorldMode = it }
             DebugSwitch("Drone paths", engine.isDebugPathDrawing) { engine.isDebugPathDrawing = it }
             DebugSwitch("Noclip", engine.isNoclip) { engine.isNoclip = it }
             DebugSwitch("Invulnerability", engine.isInvincible) { engine.isInvincible = it }
@@ -302,5 +327,25 @@ private fun DebugSwitch(label: String, checked: Boolean, onChange: (Boolean) -> 
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(label, Modifier.weight(1f), color = Color.LightGray, fontSize = 13.sp)
         Switch(checked, onCheckedChange = onChange)
+    }
+}
+
+@Composable
+private fun GenesisNodeDialog(engine: GameEngine, entity: com.example.engine.GameEntity) {
+    val world=engine.genesis ?: return
+    val source=world.source(entity.id)
+    val record=world.record(entity.id)
+    MenuDialog(entity.name,onDismiss={engine.activeTerminal=null}) {
+        Text(source?.text ?: record?.text ?: entity.value,color=Color.LightGray,fontSize=14.sp)
+        if(source!=null) {
+            Text("Restores nearby architecture and silences nanite threats. +25 WP · +1 core",
+                color=CyberGreen,fontSize=13.sp)
+            ControlButton("ACTIVATE SOURCE",CyberGreen,Modifier.fillMaxWidth()) {
+                engine.tryOverrideTerminal(entity)
+            }
+        } else {
+            Text("Saved to journal.",color=CyberCyan,fontSize=12.sp)
+        }
+        ControlButton("CLOSE",CyberCyan,Modifier.fillMaxWidth()) { engine.activeTerminal=null }
     }
 }

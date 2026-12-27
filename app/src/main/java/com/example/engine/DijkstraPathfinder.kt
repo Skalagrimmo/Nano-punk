@@ -4,16 +4,17 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 class DijkstraPathfinder(private val level: ProceduralLevel, private val floorY: Float) {
-    private val size = 41
+    private val bound = level.gridBound
+    private val size = (bound * 2).toInt() + 1
     private val isWalkable = Array(size) { BooleanArray(size) }
 
     init {
         // Never derive navigation from display glyphs (emoji may span UTF-16 code units).
         for (x in 0 until size) {
             for (z in 0 until size) {
-                val wx = x - 20f
-                val wz = z - 20f
-                isWalkable[x][z] = !LevelLayout.isBlocked(wx, wz)
+                val wx = x - bound
+                val wz = z - bound
+                isWalkable[x][z] = !level.isBlocked(wx, wz, floorY)
             }
         }
     }
@@ -28,10 +29,10 @@ class DijkstraPathfinder(private val level: ProceduralLevel, private val floorY:
     }
 
     fun findPath(start: Vector3D, target: Vector3D): List<Vector3D> {
-        val startX = ((start.x + 20f).coerceIn(0f, 40f).toInt())
-        val startZ = ((start.z + 20f).coerceIn(0f, 40f).toInt())
-        val targetX = ((target.x + 20f).coerceIn(0f, 40f).toInt())
-        val targetZ = ((target.z + 20f).coerceIn(0f, 40f).toInt())
+        val startX = ((start.x + bound).coerceIn(0f, bound * 2f).toInt())
+        val startZ = ((start.z + bound).coerceIn(0f, bound * 2f).toInt())
+        val targetX = ((target.x + bound).coerceIn(0f, bound * 2f).toInt())
+        val targetZ = ((target.z + bound).coerceIn(0f, bound * 2f).toInt())
 
         // If either is not walkable, find closest walkable tile
         var sX = startX
@@ -94,7 +95,7 @@ class DijkstraPathfinder(private val level: ProceduralLevel, private val floorY:
         val path = mutableListOf<Vector3D>()
         var temp = destinationNode
         while (temp != null) {
-            path.add(0, Vector3D(temp.x.toFloat() - 20f, floorY + 1.5f, temp.z.toFloat() - 20f))
+            path.add(0, Vector3D(temp.x.toFloat() - bound, floorY + 1.5f, temp.z.toFloat() - bound))
             temp = temp.parent
         }
 

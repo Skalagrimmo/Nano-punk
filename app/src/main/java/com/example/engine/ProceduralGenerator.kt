@@ -103,7 +103,12 @@ enum class EntityType {
     DOOR        // Mechanical wireframe doors sliding open when hacked
 }
 
-class ProceduralLevel {
+class ProceduralLevel(val genesisMode: Boolean = false) {
+    val gridBound: Float get() = if (genesisMode) GenesisLayout.bound else 20f
+    fun isBlocked(x: Float, z: Float, floorY: Float, radius: Float = 0.25f): Boolean =
+        if (genesisMode) GenesisLayout.isBlocked(x,z,(floorY/6f).toInt(),radius)
+        else LevelLayout.isBlocked(x,z,radius)
+
     val lines = mutableListOf<Line3D>()
     val entities = mutableListOf<GameEntity>()
     
@@ -117,6 +122,7 @@ class ProceduralLevel {
     val floorHeights = listOf(0f, 6f, 12f) // Multi-story vertical hub!
 
     fun generate(seed: Long) {
+        if (genesisMode) { GenesisLayout.populate(this); return }
         lines.clear()
         entities.clear()
         

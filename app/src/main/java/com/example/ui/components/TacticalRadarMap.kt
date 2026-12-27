@@ -43,7 +43,7 @@ fun TacticalRadarMap(
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val center = Offset(size.width / 2f, size.height / 2f)
-            val radius = (size.width / 2f) - 4f
+            val radius = (minOf(size.width,size.height) / 2f) - 4f
 
             // Background radar grid
             drawCircle(
