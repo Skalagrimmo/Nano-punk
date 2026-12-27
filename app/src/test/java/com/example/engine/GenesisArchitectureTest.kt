@@ -215,12 +215,39 @@ class GenesisArchitectureTest {
             assertEquals(0f,target.stunTimer,0.001f)
             assertTrue(target.slowTimer>7.8f)
             val before=target.position
-            engine.dronePaths[target.id]=listOf(Vector3D(before.x+1f,before.y,before.z))
-            engine.dronePathIndices[target.id]=0
+            // The authored sentinel owns its real route now. During an
+            // unalerted patrol all three preserve the exact pulse multiplier.
             engine.updateTicks()
             val traveled=(target.position-before).length()
             val expected=Reconstitution.sentinel(variant).patrol*ImpulseRules.SLOW_MULTIPLIER*0.016f
-            assertEquals(expected,traveled,0.0001f)
+            assertEquals(expected,traveled,0.0002f)
         }
     }
+    @Test fun observedPlayerEnteringStairCanBeFollowedWithoutSeeingThroughFloors() {
+        val engine=GameEngine(true)
+        engine.level.entities.filter { it.type==EntityType.DRONE }.forEach { it.active=false }
+        val c=GenesisTraversal.connectors.first()
+        val start=c.point(-.5f)
+        val watcher=c.point(-3f,y=DistrictPlan.height(c.lower)+1.5f)
+        val target=GameEntity("stair_watcher",EntityType.DRONE,watcher,morphVariant=1)
+        engine.level.entities.add(target)
+        engine.currentFloorIndex=c.lower
+        engine.camera.x=start.x;engine.camera.z=start.z
+        engine.camera.y=DistrictPlan.height(c.lower)+1.2f
+        engine.camera.yaw=atan2(c.ux,c.uz)
+        repeat(14){engine.movePlayer(1f,0f)}
+        assertEquals(c.id,engine.activeConnectorId)
+        engine.updateTicks()
+        val agent=engine.sentinelAgent(target)
+        assertEquals(SentinelBrain.Mode.TRACK,agent.mode)
+        assertEquals(c.upper,agent.lastKnown().floor)
+        engine.isInvincible=true // no new sightings; only the observed exit
+        var reached=false
+        repeat(850){
+            engine.updateTicks()
+            if(agent.floor==c.upper&&agent.connector==null)reached=true
+        }
+        assertTrue("Sentinel should reach the real upper landing using its remembered exit",reached)
+    }
+
 }

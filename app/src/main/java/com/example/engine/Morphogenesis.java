@@ -1,179 +1,195 @@
 package com.example.engine;
 
-/**
- * A continuous procedural lattice. The same indexed mesh bends through
- * angular, arcuate and helical poses; there are no discrete joint objects.
- * Geometry is a visual envelope only, not a replacement for NPC collision.
- */
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
+/** Three continuously deforming, connected visual families, with independent
+ * indexed topologies. Geometry does not replace the shared movement collider. */
 public final class Morphogenesis {
-    private Morphogenesis() {}
-    public static final int STATIONS = 9;
-    public static final int SIDES = 6;
-    public static final int VERTICES = STATIONS * SIDES;
-    public static final float BOUND = 1.8f;
-    public static final float DETAIL_DISTANCE = 15f;
-    private static final float PI = (float) Math.PI;
-    private static final float TAU = 2f * PI;
-    private static final float THIRD = TAU / 3f;
-    private static final float[] FOLD = {-0.32f, 0.54f, -0.56f, 0.52f, -0.28f};
-    private static final int[] RAIL_FINE = rails(1), RAIL_COARSE = rails(2);
-    private static final int[] WEB_FINE = web(1), WEB_COARSE = web(2);
+    private Morphogenesis(){}
+    public static final int FORMS=3, VERTICES=56;
+    public static final float BOUND=2.4f, DETAIL_DISTANCE=15f;
+    private static final float PI=(float)Math.PI, TAU=2f*PI;
+    private static final int[] COUNTS={46,56,54};
+    private static final int[][][][] EDGES=buildEdges();
+    private static float clamp(float x){return Math.max(0f,Math.min(1f,x));}
+    private static float sin(float x){return (float)Math.sin(x);}
+    private static float cos(float x){return (float)Math.cos(x);}
+    private static float wrap(float x){return x-TAU*(float)Math.floor(x/TAU);}
+    private static float approach(float a,float b,float max){return a+Math.max(-max,Math.min(max,b-a));}
+    public static String formName(int v){return new String[]{"Fold","Arc","Coil"}[Math.floorMod(v,FORMS)];}
+    public static String description(int v){return new String[]{"Articulated crawler","Radial hovering crown","Contracting ring"}[Math.floorMod(v,FORMS)];}
 
-    public static String formName(int variant) {
-        switch (Math.floorMod(variant,3)) {
-            case 0: return "Fold";
-            case 1: return "Arc";
-            default: return "Coil";
-        }
-    }
-    private static float clamp(float v) { return Math.max(0f, Math.min(1f, v)); }
-    private static float smooth(float v) { float t=clamp(v); return t*t*(3f-2f*t); }
-    private static float lerp(float a,float b,float t) { return a+(b-a)*t; }
-    private static float sin(float x) { return (float)Math.sin(x); }
-    private static float cos(float x) { return (float)Math.cos(x); }
-    private static float wrap(float x) { return x - TAU * (float)Math.floor(x / TAU); }
-    private static float approach(float a,float b,float limit) {
-        return a + Math.max(-limit, Math.min(limit, b-a));
-    }
-
-    /** All motion is driven by game ticks, including deformation, form changes,
-     * alert extension and heading. Freeze leaves every field bit-identical. */
+    /** Shape family is stable; cycle changes articulation within that family. */
     public static final class State {
-        private float phase, cycle, alert, heading;
-        public State(int variant,int seed) {
-            int v=Math.floorMod(variant,3);
-            cycle=v*THIRD;
+        private final int variant;
+        private float phase,cycle,alert,heading,motion;
+        public State(int variant,int seed){
+            this.variant=Math.floorMod(variant,FORMS);
+            cycle=this.variant*(TAU/3f);
             phase=Math.floorMod(seed,1024)*TAU/1024f;
             heading=Math.floorMod(seed/1024,1024)*TAU/1024f;
         }
-        public float phase() { return phase; }
-        public float cycle() { return cycle; }
-        public float alert() { return alert; }
-        public float heading() { return heading; }
-        public void advance(float dt,float timeScale,boolean alerted,float dx,float dz) {
-            if(!(dt>0f) || !(timeScale>0f)) return;
-            final float elapsed=dt*clamp(timeScale);
+        public int variant(){return variant;}
+        public float phase(){return phase;}
+        public float cycle(){return cycle;}
+        public float alert(){return alert;}
+        public float heading(){return heading;}
+        public float motion(){return motion;}
+        public void sweep(float dt,float scale){
+            if(dt>0f&&scale>0f)heading=wrap(heading+dt*clamp(scale)*(variant==1?.90f:.62f));
+        }
+        public void advance(float dt,float timeScale,boolean alerted,float dx,float dz){
+            if(!(dt>0f)||!(timeScale>0f))return;
+            float elapsed=dt*clamp(timeScale);
             alert=approach(alert,alerted?1f:0f,elapsed*1.9f);
-            phase=wrap(phase+elapsed*(0.88f+alert*0.66f));
-            cycle=wrap(cycle+elapsed*(0.26f+alert*0.10f));
-            if(dx*dx+dz*dz>0.000001f) {
+            motion=approach(motion,clamp((float)Math.hypot(dx,dz)/Math.max(.001f,dt*1.3f)),elapsed*3.6f);
+            phase=wrap(phase+elapsed*(.88f+alert*.66f));
+            cycle=wrap(cycle+elapsed*(.26f+alert*.10f));
+            if(dx*dx+dz*dz>1e-6f){
                 float target=(float)Math.atan2(dx,dz);
                 float delta=(float)Math.atan2(Math.sin(target-heading),Math.cos(target-heading));
                 heading=wrap(heading+Math.max(-elapsed*3.4f,Math.min(elapsed*3.4f,delta)));
             }
         }
     }
-
-    private static int[] rails(int step) {
-        int[] a=new int[((STATIONS-1)/step)*SIDES*2];
-        int n=0;
-        for(int r=0;r<STATIONS-1;r+=step) for(int side=0;side<SIDES;side++) {
-            a[n++]=r*SIDES+side; a[n++]=(r+step)*SIDES+side;
-        }
-        return a;
-    }
-    private static int[] web(int step) {
-        // Staggered diagonal membrane, not rigid hoops at the articulation.
-        // Transverse crosslinks exist only at the tapered tips.
-        int[] a=new int[(((STATIONS-1)/step)*(SIDES/2)+2*SIDES)*2];
-        int n=0;
-        for(int r=0;r<STATIONS-1;r+=step) {
-            int parity=(r/step)&1;
-            for(int side=parity;side<SIDES;side+=2) {
-                a[n++]=r*SIDES+side;
-                a[n++]=(r+step)*SIDES+(side+(parity==0?1:SIDES-1))%SIDES;
+    private static void link(List<Integer> list,int a,int b){list.add(a);list.add(b);}
+    private static int[] pack(List<Integer> list){return list.stream().mapToInt(Integer::intValue).toArray();}
+    private static int[][][][] buildEdges(){
+        int[][][][] out=new int[FORMS][2][2][];
+        for(int v=0;v<FORMS;v++)for(int lod=0;lod<2;lod++){
+            boolean fine=lod==1;
+            List<Integer> rails=new ArrayList<>(),web=new ArrayList<>();
+            if(v==0){
+                // Diamond torso + four two-railed limbs. The angular bends
+                // are part of continuous ribbons, not visible hinged objects.
+                for(int i=2;i<6;i++){link(rails,0,i);link(rails,1,i);}
+                for(int i=2;i<6;i++)link(web,i,2+(i-1)%4);
+                for(int leg=0;leg<4;leg++){
+                    int start=6+leg*10;
+                    link(rails,2+(leg%2==0?0:2),start);
+                    link(rails,2+(leg<2?1:3),start+1);
+                    int[] stages=fine?new int[]{0,1,2,3,4}:new int[]{0,2,4};
+                    for(int k=0;k<stages.length-1;k++){
+                        int a=start+stages[k]*2,b=start+stages[k+1]*2;
+                        link(rails,a,b);link(rails,a+1,b+1);
+                        if(fine||k==0)link(web,a+(k&1),b+1-(k&1));
+                    }
+                    link(web,start+8,start+9);
+                }
+            }else if(v==1){
+                // Eight-vertex crystalline nucleus, six broad radial petals.
+                for(int i=0;i<6;i++){
+                    int r=2+i;
+                    link(rails,0,r);link(rails,1,r);link(web,r,2+(i+1)%6);
+                    int start=8+i*8;
+                    link(rails,r,start);link(rails,r,start+1);
+                    int[] stages=fine?new int[]{0,1,2,3}:new int[]{0,2,3};
+                    for(int k=0;k<stages.length-1;k++){
+                        int a=start+2*stages[k],b=start+2*stages[k+1];
+                        link(rails,a,b);link(rails,a+1,b+1);
+                        if(fine||k==0)link(web,a+(k&1),b+1-(k&1));
+                    }
+                    link(web,start+6,start+7);
+                }
+            }else{
+                // Nine stations around an open, flexing vertical ring.
+                int step=fine?1:2;
+                for(int r=0;r<8;r+=step)for(int j=0;j<6;j++){
+                    link(rails,r*6+j,(r+step)*6+j);
+                    if(j%2==0)link(web,r*6+j,(r+step)*6+(j+1)%6);
+                }
+                for(int r:new int[]{0,8})for(int j=0;j<6;j++)link(web,r*6+j,r*6+(j+1)%6);
             }
+            out[v][lod][0]=pack(rails);out[v][lod][1]=pack(web);
         }
-        for(int r:new int[]{0,STATIONS-1}) for(int side=0;side<SIDES;side++) {
-            a[n++]=r*SIDES+side; a[n++]=r*SIDES+(side+1)%SIDES;
-        }
+        return out;
+    }
+    private static int[] set(int variant,boolean fine,boolean web){return EDGES[Math.floorMod(variant,FORMS)][fine?1:0][web?1:0];}
+    public static int vertexCount(int v){return COUNTS[Math.floorMod(v,FORMS)];}
+    public static int edgeCount(int v,boolean fine,boolean web){return set(v,fine,web).length/2;}
+    public static int edgeVertex(int v,boolean fine,boolean web,int e,int end){return set(v,fine,web)[2*e+end];}
+    public static int maxEdgeCount(boolean fine,boolean web){
+        int max=0;for(int v=0;v<FORMS;v++)max=Math.max(max,edgeCount(v,fine,web));return max;
+    }
+    private static final boolean[][][] USED=used();
+    private static boolean[][][] used(){
+        boolean[][][] a=new boolean[FORMS][2][VERTICES];
+        for(int v=0;v<FORMS;v++)for(int f=0;f<2;f++)for(int[] edges:EDGES[v][f])for(int n:edges)a[v][f][n]=true;
         return a;
     }
-    private static int[] edgeSet(boolean fine,boolean membrane) {
-        return membrane?(fine?WEB_FINE:WEB_COARSE):(fine?RAIL_FINE:RAIL_COARSE);
-    }
-    public static int edgeCount(boolean fine,boolean membrane) { return edgeSet(fine,membrane).length/2; }
-    public static int edgeVertex(boolean fine,boolean membrane,int edge,int end) {
-        return edgeSet(fine,membrane)[edge*2+end];
-    }
+    public static boolean used(int v,boolean fine,int vertex){return USED[Math.floorMod(v,FORMS)][fine?1:0][vertex];}
 
-    private static void center(int form,float u,float phase,float alert,float[] out) {
-        final float stretch=1f+alert*0.12f;
-        final float y, x, z;
-        if(form==0) {
-            // Four connected straight portions can bend at sharp angles.
-            float k=(u+1f)*2f;
-            int i=Math.min(3,(int)k);
-            float bend=lerp(FOLD[i],FOLD[i+1],k-i);
-            x=bend*(0.86f+0.15f*sin(phase));
-            y=u*0.91f*stretch;
-            z=0.20f*sin(u*PI+phase)+u*alert*0.18f;
-        } else if(form==1) {
-            // A horizontal, gradually arching serpentine body.
-            x=0.44f*sin(u*2.6f+phase);
-            y=0.37f*cos(u*PI)+0.19f*sin(u*PI+phase);
-            z=u*1.04f*stretch;
-        } else {
-            // A vertical moving helix with no hard links.
-            float angle=u*PI*1.28f+phase;
-            float radius=0.37f+0.075f*sin(phase*2f+u*2.6f);
-            x=radius*cos(angle);
-            y=u*0.91f*stretch;
-            z=radius*sin(angle)+u*alert*0.16f;
-        }
-        out[0]=x; out[1]=y; out[2]=z;
-    }
-
-    /** Scratch arrays live in the renderer, not in each frame. Local vertices
-     * are oriented to the movement heading and remain inside a small envelope. */
     public static final class Mesh {
-        private final float[] centers=new float[STATIONS*3];
-        private final float[] source=new float[3], target=new float[3];
         public final float[] xyz=new float[VERTICES*3];
-        public void build(State state) {
-            float phase=state.phase(), cycle=state.cycle(), alert=state.alert();
-            int form=Math.min(2,(int)(cycle/THIRD));
-            float fraction=(cycle-form*THIRD)/THIRD;
-            // Hold a coherent silhouette, then migrate continuously to the next.
-            float mix=smooth((fraction-0.22f)/0.78f);
-            for(int r=0;r<STATIONS;r++) {
-                float u=2f*r/(STATIONS-1)-1f;
-                center(form,u,phase,alert,source);
-                center((form+1)%3,u,phase,alert,target);
-                for(int j=0;j<3;j++) centers[r*3+j]=lerp(source[j],target[j],mix);
+        private float ch,sh;
+        private void put(int i,float x,float y,float z){xyz[i*3]=x*ch+z*sh;xyz[i*3+1]=y;xyz[i*3+2]=-x*sh+z*ch;}
+        public void build(State s){
+            ch=cos(s.heading());sh=sin(s.heading());Arrays.fill(xyz,0f);
+            if(s.variant()==0)fold(s);else if(s.variant()==1)arc(s);else coil(s);
+        }
+        private void fold(State s){
+            float p=s.phase(),a=s.alert(),m=s.motion();
+            float breath=.04f*sin(2*p),body=-.26f+breath-.10f*a;
+            float stretch=1+.19f*a;
+            put(0,0,body+.40f,0);put(1,0,body-.24f,0);
+            put(2,.49f,body,0);put(3,0,body,.60f*stretch);
+            put(4,-.49f,body,0);put(5,0,body,-.60f*stretch);
+            for(int leg=0;leg<4;leg++){
+                float sx=leg%2==0?1:-1,sz=leg<2?1:-1;
+                float stride=sin(p*4f+((leg==0||leg==3)?0:PI))*m;
+                float lift=Math.max(0f,cos(p*4f+((leg==0||leg==3)?0:PI)))*m;
+                float bend=.09f*sin(s.cycle()+leg*1.57f);
+                for(int k=0;k<5;k++){
+                    float x,y,z;
+                    if(k==0){x=sx*.33f;y=body;z=sz*.38f*stretch;}
+                    else if(k==1){x=sx*(.69f+bend);y=body+.13f;z=sz*.55f;}
+                    else if(k==2){x=sx*(1.00f+.13f*a);y=-.48f+.14f*lift;z=sz*.70f+stride*.16f;}
+                    else if(k==3){x=sx*(1.05f+.10f*a);y=-1.00f+.25f*lift;z=sz*.82f+stride*.29f;}
+                    else{x=sx*(1.03f+.10f*a);y=-1.40f+.40f*lift;z=sz*.84f+stride*.35f;}
+                    float w=k==4?.025f:.072f;
+                    int i=6+leg*10+k*2;
+                    put(i,x-w,y,z);put(i+1,x+w,y,z);
+                }
             }
-            float ch=cos(state.heading()), sh=sin(state.heading());
-            // Regularize the cross-section frame toward the smoothly blended
-            // longitudinal axis. A strongly folded centerline can otherwise
-            // align with X and make a tangent-only frame flip at an inflection.
-            float arcWeight=lerp(form==1?1f:0f,(form+1)%3==1?1f:0f,mix);
-            for(int r=0;r<STATIONS;r++) {
-                int a=Math.max(0,r-1)*3, b=Math.min(STATIONS-1,r+1)*3;
-                float tx=centers[b]-centers[a];
-                float ty=centers[b+1]-centers[a+1]+0.85f*(1f-arcWeight);
-                float tz=centers[b+2]-centers[a+2]+0.85f*arcWeight;
-                float len=(float)Math.sqrt(tx*tx+ty*ty+tz*tz);
-                if(len<0.00001f) { tx=0;ty=1;tz=0;len=1; }
-                tx/=len; ty/=len; tz/=len;
-                // Project a common transverse reference onto the tangent plane.
-                // The regularized axis prevents the reference from becoming singular.
-                float nx=1f-tx*tx, ny=-tx*ty, nz=-tx*tz;
-                len=(float)Math.sqrt(nx*nx+ny*ny+nz*nz);
-                if(len<0.00001f) { nx=0;ny=1;nz=0;len=1; }
-                nx/=len; ny/=len; nz/=len;
-                float bx=ty*nz-tz*ny, by=tz*nx-tx*nz, bz=tx*ny-ty*nx;
-                float f=r/(float)(STATIONS-1), u=2f*f-1f;
-                float radius=(0.045f+0.30f*sin(PI*f))*(1f+0.11f*sin(phase*2f+u*4f));
-                float twist=phase+u*(1.0f+0.55f*sin(phase))+0.22f*sin(phase+u*5f);
-                float elliptical=0.70f+0.22f*sin(phase+u*2f);
-                for(int j=0;j<SIDES;j++) {
-                    float angle=twist+j*TAU/SIDES;
-                    float s=sin(angle)*radius*elliptical, c=cos(angle)*radius;
-                    float x=centers[r*3]+nx*c+bx*s;
-                    float y=centers[r*3+1]+ny*c+by*s;
-                    float z=centers[r*3+2]+nz*c+bz*s;
-                    int v=(r*SIDES+j)*3;
-                    xyz[v]=x*ch+z*sh; xyz[v+1]=y; xyz[v+2]=-x*sh+z*ch;
+        }
+        private void arc(State s){
+            float p=s.phase(),a=s.alert(),c=s.cycle();
+            float bob=.10f*sin(p*2f),r=.36f+.025f*cos(p*2f);
+            put(0,0,bob+.48f,0);put(1,0,bob-.46f,0);
+            for(int j=0;j<6;j++){
+                float angle=j*TAU/6f+.14f*sin(c);
+                float dx=cos(angle),dz=sin(angle),tx=-dz,tz=dx;
+                put(2+j,r*dx,bob,r*dz);
+                float curl=.20f*sin(p*2f+j*1.047f);
+                float raise=(j%2==0?.18f:-.18f)+.18f*sin(c+j);
+                for(int k=0;k<4;k++){
+                    float u=k/3f,rr=.35f+u*(.79f+.22f*a);
+                    float y=bob+u*(raise+.34f*sin(PI*u)+curl*u+.16f*a);
+                    if(k==3)y+=j%2==0?.40f:-.30f;
+                    float width=.035f+.21f*sin(PI*u)*(1f+.18f*a);
+                    float twist=.20f*sin(p+j+u*PI)*u;
+                    int i=8+j*8+k*2;
+                    put(i,rr*dx+tx*(twist-width),y+.10f*u,rr*dz+tz*(twist-width));
+                    put(i+1,rr*dx+tx*(twist+width),y-.10f*u,rr*dz+tz*(twist+width));
+                }
+            }
+        }
+        private void coil(State s){
+            float phase=s.phase(),a=s.alert(),motion=s.motion();
+            float radius=.68f+.11f*sin(s.cycle())+.12f*a;
+            float spin=phase*2f;
+            for(int k=0;k<9;k++){
+                float u=k/8f,angle=(u-.5f)*(5.05f+.44f*a)+spin;
+                float rr=radius*(1f+.13f*sin(phase*3f+u*TAU));
+                float y=-.24f+rr*cos(angle),z=rr*sin(angle)*(1f+.15f*motion);
+                float x=.19f*sin(u*TAU+phase)+.10f*cos(s.cycle()+u*PI);
+                float tube=.08f+.17f*sin(PI*u);
+                for(int j=0;j<6;j++){
+                    float theta=j*TAU/6f+phase+u*PI;
+                    float q=tube*sin(theta);
+                    put(k*6+j,x+tube*cos(theta),y+q*cos(angle),z+q*sin(angle));
                 }
             }
         }

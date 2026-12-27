@@ -20,28 +20,27 @@ public final class MorphogenesisCheck {
     private static int find(int[] p,int i) { while(p[i]!=i) i=p[i];return i; }
 
     public static void main(String[] args) {
-        for(boolean fine:new boolean[]{true,false}) {
+        for(int form=0;form<Morphogenesis.FORMS;form++)for(boolean fine:new boolean[]{true,false}) {
             int[] parent=new int[Morphogenesis.VERTICES];
             boolean[] used=new boolean[parent.length];
             for(int i=0;i<parent.length;i++)parent[i]=i;
             int count=0;
-            for(boolean web:new boolean[]{false,true}) {
-                for(int i=0;i<Morphogenesis.edgeCount(fine,web);i++) {
-                    int a=Morphogenesis.edgeVertex(fine,web,i,0), b=Morphogenesis.edgeVertex(fine,web,i,1);
-                    require(a>=0&&a<parent.length&&b>=0&&b<parent.length&&a!=b,"valid indices");
-                    if(!fine)require((a/Morphogenesis.SIDES)%2==0&&(b/Morphogenesis.SIDES)%2==0,"far LOD uses shared even stations");
-                    parent[find(parent,a)]=find(parent,b);
-                    used[a]=used[b]=true;
-                    count++;
+            for(boolean web:new boolean[]{false,true}){
+                for(int i=0;i<Morphogenesis.edgeCount(form,fine,web);i++){
+                    int a=Morphogenesis.edgeVertex(form,fine,web,i,0),b=Morphogenesis.edgeVertex(form,fine,web,i,1);
+                    require(a>=0&&a<Morphogenesis.vertexCount(form)&&b>=0&&b<Morphogenesis.vertexCount(form)&&a!=b,"valid indices");
+                    parent[find(parent,a)]=find(parent,b);used[a]=used[b]=true;count++;
                 }
             }
-            int root=find(parent,0), n=0;
-            for(int i=0;i<parent.length;i++) if(used[i]) {require(find(parent,i)==root,"single connected lattice");n++;}
-            require(n==(fine?54:30),"expected sampled vertices");
-            require(count==(fine?84:48),"bounded wire cost");
+            int root=find(parent,0),n=0;
+            for(int i=0;i<parent.length;i++){
+                require(used[i]==Morphogenesis.used(form,fine,i),"projection mask");
+                if(used[i]){require(find(parent,i)==root,"single connected lattice");n++;}
+            }
+            require(fine?n==Morphogenesis.vertexCount(form):n<Morphogenesis.vertexCount(form),"LOD vertex budget");
+            require(count<=(fine?96:68),"bounded wire cost");
         }
-        pass("both LODs are one connected indexed wire mesh");
-
+        pass("three independent connected topologies in both LODs");
         Morphogenesis.Mesh mesh=new Morphogenesis.Mesh();
         float[][] forms=new float[3][];
         for(int i=0;i<3;i++) {
@@ -49,6 +48,9 @@ public final class MorphogenesisCheck {
             forms[i]=mesh.xyz.clone();
         }
         for(int i=0;i<3;i++) require(maxDelta(forms[i],forms[(i+1)%3])>0.65f,"recognizable starting silhouettes");
+        // Crawler reaches the deck; crown floats and spreads radially; ring stays compact.
+        float crawlerMin=0,arcMin=0;for(int i=1;i<forms[0].length;i+=3)crawlerMin=Math.min(crawlerMin,forms[0][i]);for(int i=1;i<forms[1].length;i+=3)arcMin=Math.min(arcMin,forms[1][i]);
+        require(crawlerMin<-1.35f&&arcMin>-.85f,"crawler feet and suspended radial crown distinct");
         pass("three distinct starting forms");
 
         float worstBound=0,worstStep=0,minY=0;
@@ -80,11 +82,11 @@ public final class MorphogenesisCheck {
         for(int i=0;i<100;i++) frozen.advance(0.016f,1f,true,1f,0f);
         mesh.build(frozen);
         float[] still=mesh.xyz.clone();
-        float phase=frozen.phase(),cycle=frozen.cycle(),heading=frozen.heading(),alert=frozen.alert();
+        float phase=frozen.phase(),cycle=frozen.cycle(),heading=frozen.heading(),alert=frozen.alert(),motion=frozen.motion();
         for(int i=0;i<157;i++)frozen.advance(0.016f,0f,false,-1f,0f);
         mesh.build(frozen);
         require(Arrays.equals(still,mesh.xyz),"identical mesh while frozen");
-        require(phase==frozen.phase()&&cycle==frozen.cycle()&&heading==frozen.heading()&&alert==frozen.alert(),"all pose channels frozen");
+        require(phase==frozen.phase()&&cycle==frozen.cycle()&&heading==frozen.heading()&&alert==frozen.alert()&&motion==frozen.motion(),"all pose channels frozen");
         pass("pulse freezes full pose, not merely translation");
 
         Morphogenesis.State regular=new Morphogenesis.State(0,0),slow=new Morphogenesis.State(0,0);

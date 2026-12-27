@@ -19,16 +19,16 @@ internal class GenesisMorphRenderer {
     private val mesh=Morphogenesis.Mesh()
     private val projected=FloatArray(Morphogenesis.VERTICES*3)
     private val clipped=FloatArray(3)
-    private val railPoints=FloatArray(Morphogenesis.edgeCount(true,false)*SurfaceRaster.MAX_LINE_FLOATS)
-    private val webPoints=FloatArray(Morphogenesis.edgeCount(true,true)*SurfaceRaster.MAX_LINE_FLOATS)
+    private val railPoints=FloatArray(Morphogenesis.maxEdgeCount(true,false)*SurfaceRaster.MAX_LINE_FLOATS)
+    private val webPoints=FloatArray(Morphogenesis.maxEdgeCount(true,true)*SurfaceRaster.MAX_LINE_FLOATS)
     private val paint=Paint(Paint.ANTI_ALIAS_FLAG).apply { style=Paint.Style.STROKE }
 
-    private fun batch(camera:Camera,position:Vector3D,w:Float,h:Float,fine:Boolean,web:Boolean,output:FloatArray,depth:SurfaceRaster?):Int {
+    private fun batch(camera:Camera,position:Vector3D,w:Float,h:Float,variant:Int,fine:Boolean,web:Boolean,output:FloatArray,depth:SurfaceRaster?):Int {
         val local=mesh.xyz
         var n=0
-        for(e in 0 until Morphogenesis.edgeCount(fine,web)) {
-            val a=Morphogenesis.edgeVertex(fine,web,e,0)*3
-            val b=Morphogenesis.edgeVertex(fine,web,e,1)*3
+        for(e in 0 until Morphogenesis.edgeCount(variant,fine,web)) {
+            val a=Morphogenesis.edgeVertex(variant,fine,web,e,0)*3
+            val b=Morphogenesis.edgeVertex(variant,fine,web,e,1)*3
             val ad=projected[a+2]; val bd=projected[b+2]
             if(ad<0.1f && bd<0.1f) continue
             if(ad>=0.1f && bd>=0.1f) {
@@ -67,13 +67,11 @@ internal class GenesisMorphRenderer {
         val state=entity.morphState()
         mesh.build(state)
         val fine=distance<Morphogenesis.DETAIL_DISTANCE
-        val step=if(fine) 1 else 2
+        val variant=state.variant()
         val xyz=mesh.xyz
-        for(r in 0 until Morphogenesis.STATIONS step step) {
-            for(j in 0 until Morphogenesis.SIDES) {
-                val v=(r*Morphogenesis.SIDES+j)*3
-                camera.projectCoherentInto(pos.x+xyz[v],pos.y+xyz[v+1],pos.z+xyz[v+2],w,h,projected,v)
-            }
+        for(i in 0 until Morphogenesis.vertexCount(variant)) if(Morphogenesis.used(variant,fine,i)) {
+            val v=i*3
+            camera.projectCoherentInto(pos.x+xyz[v],pos.y+xyz[v+1],pos.z+xyz[v+2],w,h,projected,v)
         }
         val frozen=entity.stunTimer>0f
         val slowed=entity.slowTimer>0f
@@ -86,13 +84,13 @@ internal class GenesisMorphRenderer {
         }
         val opacity=(1f-distance/30f).coerceIn(0.14f,1f)
         val canvas=ds.drawContext.canvas.nativeCanvas
-        val webCount=batch(camera,pos,w,h,fine,true,webPoints,depth)
+        val webCount=batch(camera,pos,w,h,variant,fine,true,webPoints,depth)
         if(webCount>0) {
             paint.color=((opacity*0.56f*255f).toInt() shl 24) or rgb
             paint.strokeWidth=if(fine) 1.05f else 0.9f
             canvas.drawLines(webPoints,0,webCount,paint)
         }
-        val railCount=batch(camera,pos,w,h,fine,false,railPoints,depth)
+        val railCount=batch(camera,pos,w,h,variant,fine,false,railPoints,depth)
         if(railCount>0) {
             paint.color=((opacity*255f).toInt() shl 24) or rgb
             paint.strokeWidth=if(frozen) 2.3f else if(fine) 1.8f else 1.4f

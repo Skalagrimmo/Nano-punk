@@ -69,6 +69,11 @@ jobs:
           mkdir -p "$RUNNER_TEMP/nursery-check"
           javac --release 11 -d "$RUNNER_TEMP/nursery-check" app/src/main/java/com/example/engine/DistrictPlan.java app/src/main/java/com/example/engine/DistrictNavigator.java app/src/main/java/com/example/engine/GenesisCollision.java app/src/main/java/com/example/engine/Reconstitution.java app/src/main/java/com/example/engine/NurseryGrowth.java tools/NurseryCheck.java
           java -cp "$RUNNER_TEMP/nursery-check" NurseryCheck
+      - name: Verify sentinel sensing, memory, and multi-deck navigation
+        run: |
+          mkdir -p "$RUNNER_TEMP/sentinel-check"
+          javac --release 11 -d "$RUNNER_TEMP/sentinel-check" app/src/main/java/com/example/engine/DistrictPlan.java app/src/main/java/com/example/engine/GenesisCollision.java app/src/main/java/com/example/engine/SentinelNavigator.java app/src/main/java/com/example/engine/SentinelBrain.java tools/SentinelCheck.java
+          java -cp "$RUNNER_TEMP/sentinel-check" SentinelCheck
       - uses: gradle/actions/setup-gradle@v4
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
@@ -114,7 +119,7 @@ jobs:
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: Nano-punk-v0.8.0-germination-debug
+          name: Nano-punk-v0.9.0-polymorph-debug
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
       - name: Restore Robolectric SDK download cache

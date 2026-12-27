@@ -269,6 +269,13 @@ class GameEngine(
     val dronePaths = mutableMapOf<String, List<Vector3D>>()
     val dronePathIndices = mutableMapOf<String, Int>()
     private val droneWpIndices = mutableMapOf<String, Int>()
+    private val sentinelNavigator by lazy { SentinelNavigator() }
+    private val sentinelAgents=mutableMapOf<String,SentinelBrain.Agent>()
+    internal fun sentinelAgent(entity:GameEntity):SentinelBrain.Agent = sentinelAgents.getOrPut(entity.id) {
+        val f=getFloorIndexFromY(entity.position.y)
+        val patrol=getPatrolWaypoints(f,entity.startPos).map { SentinelBrain.Target(f,it.x,it.z,false) }.toTypedArray()
+        SentinelBrain.Agent(entity.morphVariant,f,entity.position.x,entity.position.z,patrol)
+    }
 
     fun getPathfinder(floorIndex: Int): DijkstraPathfinder {
         return pathfinders.getOrPut(floorIndex) {
@@ -360,6 +367,74 @@ class GameEngine(
             if (level.isBlocked(dronePos.x + dx * t, dronePos.z + dz * t, level.floorHeights[floorIndex])) return false
         }
         return true
+    }
+
+    /** An observed player on a stair supplies only the far landing, not
+     * their future position. Agents may pursue it through real geometry. */
+    private fun sentinelSight(entity:GameEntity,agent:SentinelBrain.Agent,profile:Reconstitution.Sentinel):SentinelBrain.Target? {
+        if(isInvincible || isDashing || localStability()>=.9f)return null
+        val dx=camera.x-agent.x; val dz=camera.z-agent.z
+        val heading=entity.morphState().heading()
+        if(!SentinelBrain.senses(agent.variant,heading,dx,dz,effectiveDetectionRadius*profile.detection))return null
+        val playerConnector=activeConnector
+        if(playerConnector==null && agent.connector==null && agent.floor==currentFloorIndex) {
+            return if(SentinelBrain.clearDeck(agent.floor,agent.x,agent.z,camera.x,camera.z))
+                SentinelBrain.Target(currentFloorIndex,camera.x,camera.z,false) else null
+        }
+        if(playerConnector!=null) {
+            val along=playerConnector.along(camera.x,camera.z)
+            if(agent.connector==playerConnector.id) {
+                val forward=along>=playerConnector.along(agent.x,agent.z)
+                val landing=playerConnector.point(if(forward)playerConnector.length+.5f else -.5f)
+                return SentinelBrain.Target(if(forward)playerConnector.upper else playerConnector.lower,landing.x,landing.z,true)
+            }
+            if(agent.connector!=null)return null
+            val fromLower=agent.floor==playerConnector.lower && along<=2.5f
+            val fromUpper=agent.floor==playerConnector.upper && along>=playerConnector.length-2.5f
+            if(!fromLower && !fromUpper)return null
+            val mouth=playerConnector.point(if(fromLower)-.5f else playerConnector.length+.5f)
+            if(!SentinelBrain.clearDeck(agent.floor,agent.x,agent.z,mouth.x,mouth.z))return null
+            val exit=playerConnector.point(if(fromLower)playerConnector.length+.5f else -.5f)
+            return SentinelBrain.Target(if(fromLower)playerConnector.upper else playerConnector.lower,exit.x,exit.z,true)
+        }
+        return null
+    }
+
+    private fun updateAuthoredSentinel(entity:GameEntity,coherence:Float,profile:Reconstitution.Sentinel):Boolean {
+        val pose=entity.morphState()
+        if(entity.stunTimer>0f) {
+            entity.stunTimer=(entity.stunTimer-.016f).coerceAtLeast(0f)
+            entity.isAlert=false
+            return false
+        }
+        val slowed=entity.slowTimer>0f
+        if(slowed)entity.slowTimer=(entity.slowTimer-.016f).coerceAtLeast(0f)
+        val scale=(if(slowed)ImpulseRules.SLOW_MULTIPLIER else 1f)*(1f-coherence*profile.susceptibility)
+        val dx=entity.position.x-camera.x;val dz=entity.position.z-camera.z
+        if(dx*dx+dz*dz>52f*52f) {
+            sentinelAgents[entity.id]?.interrupt()
+            entity.isAlert=false
+            pose.advance(.016f,scale,false,0f,0f)
+            return false
+        }
+        val agent=sentinelAgent(entity)
+        val decoy=if(agent.connector==null && isDecoyActive && LevelLayout.isOnFloor(decoyPosition.y,DistrictPlan.height(agent.floor)) &&
+            SentinelBrain.senses(agent.variant,pose.heading(),decoyPosition.x-agent.x,decoyPosition.z-agent.z,22f) &&
+            SentinelBrain.clearDeck(agent.floor,agent.x,agent.z,decoyPosition.x,decoyPosition.z))
+            SentinelBrain.Target(agent.floor,decoyPosition.x,decoyPosition.z,false) else null
+        val player=if(decoy==null)sentinelSight(entity,agent,profile) else null
+        val seen=decoy?:player
+        val alert=seen!=null||agent.alerted()
+        val speed=profile.speed(alert,coherence)*(if(slowed)ImpulseRules.SLOW_MULTIPLIER else 1f)*
+            SentinelBrain.cadence(agent.variant,alert,pose.phase())
+        val previous=entity.position
+        agent.tick(.016f,seen,coherence,speed,sentinelNavigator)
+        entity.position=Vector3D(agent.x,agent.height+1.5f,agent.z)
+        entity.isAlert=agent.alerted()
+        val mx=entity.position.x-previous.x;val mz=entity.position.z-previous.z
+        pose.advance(.016f,scale,entity.isAlert,mx,mz)
+        if(mx*mx+mz*mz<.000001f)pose.sweep(.016f,scale)
+        return player!=null&&coherence<.83f
     }
 
     // Sound loop tracking
@@ -602,6 +677,7 @@ class GameEngine(
         dronePathIndices.clear()
         droneWpIndices.clear()
         pathfinders.clear()
+        sentinelAgents.clear()
 
         initObjectives()
     }
@@ -901,6 +977,14 @@ class GameEngine(
                         entity.active=false
                         entity.isAlert=false
                         dronePaths.remove(entity.id)
+                        sentinelAgents.remove(entity.id)
+                        return@forEach
+                    }
+                    if(profile!=null) {
+                        if(updateAuthoredSentinel(entity,coherence,profile)) {
+                            val d=getDistanceToPlayer(entity.position)
+                            if(d<closestDroneDistance){closestDroneDistance=d;detectionDrone=entity}
+                        }
                         return@forEach
                     }
                     if (entity.stunTimer > 0f) {
@@ -1221,7 +1305,15 @@ class GameEngine(
         val floor=currentFloorIndex
         var hits=0
         for(entity in level.entities) {
-            if(!entity.active || entity.type!=EntityType.DRONE || getFloorIndexFromY(entity.position.y)!=floor) continue
+            if(!entity.active || entity.type!=EntityType.DRONE) continue
+            val agent=sentinelAgents[entity.id]
+            if(agent?.connector!=null) {
+                if(agent.connector!=activeConnectorId) {
+                    val c=GenesisTraversal.connectors.firstOrNull { it.id==agent.connector } ?: continue
+                    val along=c.along(agent.x,agent.z)
+                    if(!(floor==c.lower && along<2.5f || floor==c.upper && along>c.length-2.5f))continue
+                }
+            } else if((agent?.floor?:getFloorIndexFromY(entity.position.y))!=floor)continue
             if(!ImpulseRules.inCone(impulseOrigin,aim,entity.position,impulseWaveRange)) continue
             // Trace against authored walls, not radar detection distance. Open air is not a wall.
             if(!ImpulseRules.clearWalls(impulseOrigin,entity.position,floor)) continue
@@ -1230,6 +1322,7 @@ class GameEngine(
             entity.isAlert=false
             dronePaths.remove(entity.id)
             dronePathIndices.remove(entity.id)
+            sentinelAgents[entity.id]?.interrupt()
             hits++
         }
         triggerMenuHaptic(0.55f)

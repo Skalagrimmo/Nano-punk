@@ -51,11 +51,12 @@ internal fun MorphologyLab() {
         }
     }
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(5.dp)) {
-        for(i in 0..2) {
+        for(i in 0 until Morphogenesis.FORMS) {
             ControlButton(Morphogenesis.formName(i).uppercase(),
                 if(selected==i) CyberCyan else Color.LightGray,Modifier.weight(1f)) { selected=i }
         }
     }
+    Text(Morphogenesis.description(selected),color=Color.LightGray,fontSize=11.sp)
     Canvas(Modifier.fillMaxWidth().height(152.dp).background(Color(0xFF080910))) {
         // Reading frame here invalidates only the preview draw, not the modal layout.
         if(frame>=0) {
