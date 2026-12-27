@@ -19,6 +19,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - name: Verify standalone Photonics math
+        run: |
+          mkdir -p "$RUNNER_TEMP/photonics-check"
+          javac --release 11 -d "$RUNNER_TEMP/photonics-check" app/src/main/java/com/example/ui/render/PhotonField.java tools/PhotonicsCheck.java
+          java -cp "$RUNNER_TEMP/photonics-check" PhotonicsCheck
       - uses: gradle/actions/setup-gradle@v4
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
@@ -55,7 +60,7 @@ jobs:
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: Nano-punk-v0.3.1-architecture-debug
+          name: Nano-punk-v0.3.2-photonics-debug
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
       - name: Run regression tests

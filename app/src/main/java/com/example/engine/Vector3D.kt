@@ -113,6 +113,21 @@ class Camera(
         return Point2D(sx, sy, z2)
     }
 
+    /** Genesis photonics already deforms each shared lattice vertex locally.
+     * Project its true position without the legacy per-call wall-clock jitter. */
+    fun projectCoherent(vertex: Vector3D, width: Float, height: Float, fov: Float = 400f): Point2D? {
+        updateCache()
+        val tx = vertex.x - x
+        val ty = vertex.y - y
+        val tz = vertex.z - z
+        val x1 = tx * cosY - tz * sinY
+        val z1 = tx * sinY + tz * cosY
+        val y2 = ty * cosP - z1 * sinP
+        val z2 = ty * sinP + z1 * cosP
+        if (z2 < 0.1f) return null
+        return Point2D(width * 0.5f + x1 / z2 * fov, height * 0.5f - y2 / z2 * fov, z2)
+    }
+
     // Frustum culling sphere intersection check
     fun isSphereInFrustum(
         center: Vector3D,

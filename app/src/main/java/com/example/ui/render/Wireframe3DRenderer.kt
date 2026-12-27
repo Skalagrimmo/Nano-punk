@@ -28,51 +28,6 @@ import kotlin.math.sqrt
  */
 object Wireframe3DRenderer {
 
-    /** No screen-space shake in Genesis. Warp is local to unrestored architecture. */
-    private fun renderGenesisArchitecture(ds: DrawScope, engine: GameEngine, time: Float, w: Float, h: Float) {
-        val world=engine.genesis ?: return
-        val camera=engine.camera
-        for (line in engine.level.lines) {
-            val cx=(line.start.x+line.end.x)*0.5f
-            val cy=(line.start.y+line.end.y)*0.5f
-            val cz=(line.start.z+line.end.z)*0.5f
-            val dx=cx-camera.x; val dz=cz-camera.z
-            if (dx*dx+dz*dz>46f*46f) continue
-            val stable=world.stabilityAt(cx,cz)
-            if (line.colorType==4 && stable<0.92f) continue
-            val radius=(line.end-line.start).length()*0.5f
-            if(!camera.isSphereInFrustum(Vector3D(cx,cy,cz),radius+0.3f,w,h)) continue
-            val p1=camera.project(line.start,w,h) ?: continue
-            val p2=camera.project(line.end,w,h) ?: continue
-            val depth=(p1.depth+p2.depth)*0.5f
-            val alpha=(1f-depth/46f).coerceIn(0.10f,1f)
-            val chaos=1f-stable
-            val tone=when {
-                line.colorType==4 -> CyberGreen
-                line.colorType==1 -> androidx.compose.ui.graphics.lerp(CyberAmber,CyberGreen,stable)
-                else -> androidx.compose.ui.graphics.lerp(Color(0xFF8FA7A2),CyberCyan,stable)
-            }
-            // Small coherent world-local waves; identical endpoints get identical offsets.
-            fun wx(p: Vector3D)=sin(time*2.1f+p.x*0.42f+p.z*0.33f)*4.0f*chaos
-            fun wy(p: Vector3D)=cos(time*1.7f+p.y*0.45f+p.z*0.32f)*3.0f*chaos
-            ds.drawLine(tone.copy(alpha=alpha*(0.56f+stable*0.30f)),
-                Offset(p1.x+wx(line.start),p1.y+wy(line.start)),
-                Offset(p2.x+wx(line.end),p2.y+wy(line.end)),strokeWidth=if(line.colorType==4) 2f else 1.15f)
-        }
-        // Visible expanding rings communicate the real stabilization front.
-        for (source in com.example.engine.GenesisLayout.sources) {
-            val r=world.radius(source.id)
-            if(r<=0f || r>=source.radius) continue
-            val y=engine.level.floorHeights[engine.currentFloorIndex]+0.04f
-            for(i in 0 until 40) {
-                val a=i*6.2831853f/40f; val b=(i+1)*6.2831853f/40f
-                val p1=camera.project(Vector3D(source.x+cos(a)*r,y,source.z+sin(a)*r),w,h)
-                val p2=camera.project(Vector3D(source.x+cos(b)*r,y,source.z+sin(b)*r),w,h)
-                if(p1!=null && p2!=null) ds.drawLine(CyberGreen.copy(alpha=0.8f),Offset(p1.x,p1.y),Offset(p2.x,p2.y),2f)
-            }
-        }
-    }
-
     /** A thin directional interference wave, oriented to the shot rather than camera shake. */
     private fun renderImpulse(ds:DrawScope,engine:GameEngine,w:Float,h:Float) {
         if(!engine.isImpulseActive) return
@@ -177,7 +132,7 @@ object Wireframe3DRenderer {
 
         val genesis = engine.genesis
         if (genesis != null) {
-            renderGenesisArchitecture(drawScope,engine,time,w,h)
+            buffers.genesisPhotonics.render(drawScope,engine,time,w,h)
         } else linesToRender.forEach { line ->
             val cx = (line.start.x + line.end.x) * 0.5f
             val cy = (line.start.y + line.end.y) * 0.5f

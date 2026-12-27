@@ -1,0 +1,165 @@
+package com.example.ui.render
+
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import com.example.engine.Camera
+import com.example.engine.GameEngine
+import com.example.engine.GenesisLayout
+import com.example.engine.Line3D
+import com.example.engine.Vector3D
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
+
+/**
+ * Geometry cache and one-pass spectral renderer for Genesis.
+ * Distances, phase coefficients and segment bounds are baked once per layout.
+ * Shared endpoints use the same local deformation and projection per frame.
+ */
+internal class GenesisPhotonics {
+    private class Vertex(val pos: Vector3D) {
+        val horizontal=FloatArray(GenesisLayout.sources.size)
+        val spatialSquared=FloatArray(horizontal.size)
+        val sample=PhotonField.Sample()
+        private val phaseX=pos.x*0.42f+pos.z*0.33f
+        private val phaseY=pos.y*0.45f+pos.z*0.32f
+        val sinX=sin(phaseX); val cosX=cos(phaseX)
+        val sinY=sin(phaseY); val cosY=cos(phaseY)
+        var frame=0L
+        var visible=false
+        var sx=0f; var sy=0f; var depth=0f
+        init {
+            for(i in horizontal.indices) {
+                val source=GenesisLayout.sources[i]
+                val dx=pos.x-source.x; val dz=pos.z-source.z
+                val dy=pos.y-(source.floor*6f+2.2f)
+                horizontal[i]=sqrt(dx*dx+dz*dz)
+                spatialSquared[i]=dx*dx+dz*dz+dy*dy
+            }
+        }
+    }
+    private class Edge(val a:Vertex,val b:Vertex,val material:Int) {
+        val center=(a.pos+b.pos)*0.5f
+        val radius=(b.pos-a.pos).length()*0.5f+0.3f
+    }
+    private var layout:List<Line3D>?=null
+    private var first:Line3D?=null
+    private var edges=emptyList<Edge>()
+    private val radii=FloatArray(GenesisLayout.sources.size)
+    private val limits=FloatArray(radii.size) { GenesisLayout.sources[it].radius }
+    private var frame=0L
+    private var timeSinX=0f; private var timeCosX=0f
+    private var timeSinY=0f; private var timeCosY=0f
+    private val ringCos=FloatArray(41) { cos(it*6.2831853f/40f) }
+    private val ringSin=FloatArray(41) { sin(it*6.2831853f/40f) }
+
+    private fun cache(lines:List<Line3D>) {
+        if(layout===lines && first===lines.firstOrNull() && edges.size==lines.size) return
+        val vertices=HashMap<Vector3D,Vertex>()
+        fun vertex(pos:Vector3D)=vertices.getOrPut(pos) { Vertex(pos) }
+        edges=lines.map { Edge(vertex(it.start),vertex(it.end),it.colorType) }
+        layout=lines; first=lines.firstOrNull()
+    }
+
+    private fun project(v:Vertex,camera:Camera,w:Float,h:Float):Boolean {
+        if(v.frame==frame) return v.visible
+        v.frame=frame
+        val p=camera.projectCoherent(v.pos,w,h)
+        v.visible=p!=null
+        if(p==null) return false
+        PhotonField.sample(v.horizontal,v.spatialSquared,radii,limits,v.sample)
+        val warp=PhotonField.warpAmplitude(v.sample.coherence)
+        // Time coefficients are common to the whole frame; no per-edge sin/cos.
+        v.sx=p.x+(timeSinX*v.cosX+timeCosX*v.sinX)*4f*warp
+        v.sy=p.y+(timeCosY*v.cosY-timeSinY*v.sinY)*3f*warp
+        v.depth=p.depth
+        return true
+    }
+
+    fun render(ds:DrawScope,engine:GameEngine,time:Float,w:Float,h:Float) {
+        val world=engine.genesis ?: return
+        val camera=engine.camera
+        cache(engine.level.lines)
+        for(i in radii.indices) radii[i]=world.radius(GenesisLayout.sources[i].id)
+        frame++
+        timeSinX=sin(time*2.1f); timeCosX=cos(time*2.1f)
+        timeSinY=sin(time*1.7f); timeCosY=cos(time*1.7f)
+        val carrierSin=sin(time*1.2f); val carrierCos=cos(time*1.2f)
+        var glows=0
+        for(e in edges) {
+            val dx=e.center.x-camera.x; val dz=e.center.z-camera.z
+            if(dx*dx+dz*dz>PhotonField.DRAW_DISTANCE*PhotonField.DRAW_DISTANCE) continue
+            if(!camera.isSphereInFrustum(e.center,e.radius,w,h)) continue
+            if(!project(e.a,camera,w,h) || !project(e.b,camera,w,h)) continue
+            val a=e.a.sample; val b=e.b.sample
+            val stable=(a.coherence+b.coherence)*0.5f
+            if(e.material==4 && PhotonField.lifeVisibility(stable)<=0.001f) continue
+            val front=maxOf(a.front,b.front)
+            val emission=(a.emission+b.emission)*0.5f
+            val depth=(e.a.depth+e.b.depth)*0.5f
+            val start=Offset(e.a.sx,e.a.sy); val end=Offset(e.b.sx,e.b.sy)
+            // Slow travelling carrier, phase-linked to the existing shared nodes.
+            val carrier=0.5f+0.25f*(carrierSin*(e.a.cosX+e.b.cosX)+carrierCos*(e.a.sinX+e.b.sinX))
+            val color=Color(PhotonField.color(e.material,stable,front,emission,depth,carrier))
+            // Only highlights get a second, thin halo; no texture, bloom, or
+            // full-screen effect. Budget remains constant as the map grows.
+            val bright=front>0.28f || (stable>0.85f && emission>0.46f) || e.material==4
+            if(bright && depth<20f && glows<PhotonField.GLOW_BUDGET) {
+                val glowAlpha=color.alpha*0.16f
+                ds.drawLine(color.copy(alpha=glowAlpha),start,end,strokeWidth=4.2f)
+                glows++
+            }
+            val width=if(e.material==4) 2f else if(e.material==1) 1.6f else 1.15f
+            ds.drawLine(color,start,end,strokeWidth=width+front*0.55f)
+        }
+        renderSources(ds,engine,w,h)
+    }
+
+    private fun renderSources(ds:DrawScope,engine:GameEngine,w:Float,h:Float) {
+        val camera=engine.camera
+        val floor=engine.currentFloorIndex
+        val y=engine.level.floorHeights[floor]+0.04f
+        for(i in radii.indices) {
+            val source=GenesisLayout.sources[i]
+            val r=radii[i]
+            if(r<=0f) continue
+            // The field reaches across levels according to the world rules,
+            // but its visible contour belongs only on supported floor surfaces.
+            if(r<source.radius) {
+                val decks=GenesisLayout.platforms[floor]
+                for(j in 0 until 40) {
+                    val ax=source.x+ringCos[j]*r; val az=source.z+ringSin[j]*r
+                    val bx=source.x+ringCos[j+1]*r; val bz=source.z+ringSin[j+1]*r
+                    if(!decks.any { it.contains(ax,az) } || !decks.any { it.contains(bx,bz) } ||
+                       !decks.any { it.contains((ax+bx)*0.5f,(az+bz)*0.5f) }) continue
+                    val a=camera.projectCoherent(Vector3D(ax,y,az),w,h)
+                    val b=camera.projectCoherent(Vector3D(bx,y,bz),w,h)
+                    if(a!=null && b!=null) {
+                        val opacity=PhotonField.depthFactor((a.depth+b.depth)*0.5f)
+                        ds.drawLine(Color(0xFFF3C481).copy(alpha=opacity*0.9f),
+                            Offset(a.x,a.y),Offset(b.x,b.y),2f)
+                    }
+                }
+            }
+            // A stable source has a steady crystalline heart, not a floating
+            // objective icon. It is anchored inside the existing source tower.
+            val center=Vector3D(source.x,source.floor*6f+2.2f,source.z)
+            val dx=center.x-camera.x; val dz=center.z-camera.z
+            if(dx*dx+dz*dz>PhotonField.DRAW_DISTANCE*PhotonField.DRAW_DISTANCE ||
+                !camera.isSphereInFrustum(center,1.3f,w,h)) continue
+            val top=Vector3D(center.x,center.y+0.85f,center.z)
+            val bottom=Vector3D(center.x,center.y-0.85f,center.z)
+            val pTop=camera.projectCoherent(top,w,h)
+            val pBottom=camera.projectCoherent(bottom,w,h)
+            for(j in 0 until 4) {
+                val p=camera.projectCoherent(Vector3D(center.x+ringCos[j*10]*0.72f,
+                    center.y,center.z+ringSin[j*10]*0.72f),w,h) ?: continue
+                val c=Color(0xFFE5FFF3).copy(alpha=PhotonField.depthFactor(p.depth))
+                val mid=Offset(p.x,p.y)
+                if(pTop!=null) ds.drawLine(c,mid,Offset(pTop.x,pTop.y),2.1f)
+                if(pBottom!=null) ds.drawLine(c,mid,Offset(pBottom.x,pBottom.y),2.1f)
+            }
+        }
+    }
+}

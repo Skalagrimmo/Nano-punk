@@ -12,6 +12,7 @@ import com.example.engine.Vector3D
  * without triggering GC pauses or micro-stutters.
  */
 class RenderBuffers {
+    internal val genesisPhotonics = GenesisPhotonics()
     // Reusable Path instances
     val path1 = Path()
     val path2 = Path()

@@ -91,7 +91,7 @@ fun VectorViewport(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(DarkSpace)
+            .background(if(engine.genesisMode) androidx.compose.ui.graphics.Color(0xFF080910) else DarkSpace)
             .testTag("vector_viewport")
     ) {
         // The active game viewport is always first-person; maps are opened on demand.

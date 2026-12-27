@@ -1,4 +1,4 @@
-# Nano-punk — Genesis Architecture v0.3.1
+# Nano-punk — Genesis Photonics v0.3.2
 
 First-person vector-wireframe immersive RPG for Android. **GOD TECH — NO LIFE.** Restore a district damaged by the nanoplague. The legacy Recovery scenario remains in the engine and tests; the Android entry point now opens Genesis.
 
@@ -17,7 +17,7 @@ Windows: `gradlew.bat :app:testDebugUnitTest :app:assembleDebug`.
 APK: `app/build/outputs/apk/debug/app-debug.apk`.
 GitHub Actions produces an APK artifact and unit test reports for pushes to `main` or `audit/**`.
 
-CI restores a cached development signing key and saves it immediately after a successful build. APKs from the first cold-cache builds (or after cache expiry) may use a different signing key. If reinstalling a differently signed build fails, uninstall the older test APK first (this erases its local data).
+CI restores or creates an explicit cached development signing key before the build. A cold/expired cache can change the signing certificate. Do not uninstall a differently signed APK unless local progress has been backed up or its loss is acceptable.
 
 ## Recovery changes
 
@@ -56,13 +56,29 @@ The Kotlin Canvas implementation is the Android runtime. `rust_engine/` is an **
 - The Genesis projector is an explicitly **nonlethal** directed impulse, not a damaging gun. Initial tuning: 18 m range, ~26° cone, 12 WP, 4 s cooldown, 2.5 s frozen then 8 s walking at 35% of normal speed. Aim before firing. Same-level walls block impulse. Existing EMP upgrade levels increase range and both status durations; Recovery keeps its original EMP surge.
 - PULSE button with cooldown, a compact original wireframe emitter and an expanding directional wave. SCAN and DASH remain. Gamepad R1 or keyboard R also activates pulse.
 - Regression tests cover actual traversal up and down all three connectors, rails, dash, line of sight, pulse direction, cooldown, and post-freeze slowdown.
-- Limitations: NPC pathfinding remains deck-local and drones do not traverse the new ramps yet. No new district streaming or photonics system in this iteration.
+- Limitations: NPC pathfinding remains deck-local and drones do not traverse the new ramps yet. No new district streaming in this iteration.
+
+## Photonics (0.3.2)
+
+- Coherence belongs to geometry: muted amethyst/graphite ruins, a soft amber conversion front, mineral turquoise and pearl restored structure, and distinct jade life. The field agrees with the existing source-stability rule and does not change mission logic. Nearby sources emit a separate 3D falloff; nanomaterial conducts light through architecture rather than simulating conventional shadows.
+- Subtle slow carrier waves run along the lattice, while shared wireframe vertices deform locally only while unstable. Dormant organic wire geometry fades in as coherence reaches completion. Activated sources have a steady crystalline heart. The expanding field contour is drawn only on supported deck segments.
+- Existing impulse projector timing, movement, enemy logic, touch layout and source/journal save schema are unchanged. Legacy renderer remains unchanged.
+- Static edge bounds, source distances and phase coefficients are cached; a shared vertex is sampled and projected at most once per rendered frame. One base stroke per visible edge, at most 48 extra narrow halo strokes, plus small bounded source accents. No full-screen bloom, shaders, extra render targets, or new textures. Real handset FPS has yet to be measured; this is not a benchmark claim.
+- Standalone JVM math checks do not need Gradle, Android SDK or Robolectric:
+
+```sh
+mkdir -p /tmp/nanopunk-photonics
+javac --release 11 -d /tmp/nanopunk-photonics app/src/main/java/com/example/ui/render/PhotonField.java tools/PhotonicsCheck.java
+java -cp /tmp/nanopunk-photonics PhotonicsCheck
+```
+
+The full Android regression suite remains separate. Future work: multi-segment enemy morphing, near-plane segment clipping and broader world streaming.
 
 ## Design north stars
 
 - World scale and density comparable in spirit to Gothic II, with original geography and architecture.
 - Outlast: oppressive exploration and vulnerability; Observer: perceptual/technological unease; Scorn: unsettling material continuity and architecture. Use these as broad atmosphere references, never duplicate their assets, maps, characters, or particular sequences.
-- Lighting and color should express nanomaterial structure (future Photonics iteration). Enemies should morph a continuous wireframe through multiple flexible segments without visible hinges (future Morphogenesis iteration).
+- Lighting and color express nanomaterial structure (Photonics 0.3.2). Enemies should morph a continuous wireframe through multiple flexible segments without visible hinges (future Morphogenesis iteration).
 - Defensive pulse projector is the sole ranged combat tool. Encounters emphasize movement, timing, observation and restoring the world instead of weapon escalation.
 
 ## Next

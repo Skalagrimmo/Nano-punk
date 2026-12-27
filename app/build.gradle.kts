@@ -14,8 +14,8 @@ android {
     applicationId = "com.aistudio.nanopunk.vctrgm"
     minSdk = 24
     targetSdk = 36
-    versionCode = 5
-    versionName = "0.3.1-architecture"
+    versionCode = 6
+    versionName = "0.3.2-photonics"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
