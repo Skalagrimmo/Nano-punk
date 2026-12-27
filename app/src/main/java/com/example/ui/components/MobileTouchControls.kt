@@ -90,6 +90,7 @@ fun MobileTouchControls(
                             target?.type==EntityType.ELEVATOR -> "LIFT"
                             engine.genesisSource(target?.id.orEmpty())!=null -> "SOURCE"
                             engine.genesisRecord(target?.id.orEmpty())!=null -> "READ"
+                            engine.genesisMode && com.example.engine.ResonanceField.isDevice(target?.id.orEmpty()) -> "LURE"
                             else -> "USE"
                         },
                         color = CyberAmber,

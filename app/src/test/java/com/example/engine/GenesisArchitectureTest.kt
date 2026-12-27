@@ -250,4 +250,50 @@ class GenesisArchitectureTest {
         assertTrue("Sentinel should reach the real upper landing using its remembered exit",reached)
     }
 
+    @Test fun resonanceForkUsesExistingInteractionWithoutCostOrJournalProgress() {
+        val engine=GameEngine(true)
+        engine.isInvincible=true // eliminate sight, not the device stimulus
+        val device=ResonanceField.devices().first()
+        val drone=engine.level.entities.first { it.id=="genesis_drone_0" }
+        engine.level.entities.filter { it.type==EntityType.DRONE && it!==drone }.forEach { it.active=false }
+        engine.currentFloorIndex=device.floor
+        engine.camera.x=device.x;engine.camera.z=device.z
+        engine.camera.y=DistrictPlan.height(device.floor)+1.2f
+        val progress=engine.genesisProgress()
+        val will=engine.willpower
+        assertEquals(device.id,engine.getTargetEntityInRange()?.id)
+        assertTrue(engine.interactWithTarget())
+        assertNull(engine.activeTerminal)
+        assertEquals(will,engine.willpower)
+        assertEquals(progress,engine.genesisProgress())
+        assertTrue(engine.resonatorArmed(device.id))
+        assertFalse(engine.interactWithTarget())
+        repeat(60){engine.updateTicks()}
+        assertFalse(drone.isInvestigating)
+        repeat(20){engine.updateTicks()}
+        assertTrue(drone.isInvestigating)
+        assertFalse(drone.isAlert)
+        assertFalse(engine.isDetected)
+        assertFalse(engine.resonatorArmed(device.id))
+        assertTrue(engine.resonatorRemaining(device.id)>0f)
+        engine.resetGame()
+        assertEquals(0f,engine.resonatorRemaining(device.id),0f)
+        assertEquals(progress,engine.genesisProgress())
+    }
+
+    @Test fun footstepsAndDashUseActualDisplacement() {
+        val engine=GameEngine(true)
+        engine.level.entities.filter { it.type==EntityType.DRONE }.forEach { it.active=false }
+        repeat(20){engine.movePlayer(0f,0f)}
+        assertNull(engine.resonance.listen(0,engine.camera.x,engine.camera.z,0,0L))
+        repeat(8){engine.movePlayer(1f,0f)}
+        val step=engine.resonance.listen(0,engine.camera.x,engine.camera.z,0,0L)
+        assertNotNull(step)
+        assertTrue(step!!.radius<=7.01f)
+        engine.triggerDash()
+        val dash=engine.resonance.listen(0,engine.camera.x,engine.camera.z,0,step.serial)
+        assertNotNull(dash)
+        assertTrue(dash!!.radius>step.radius)
+        assertNull(engine.resonance.listen(1,engine.camera.x,engine.camera.z,0,0L))
+    }
 }

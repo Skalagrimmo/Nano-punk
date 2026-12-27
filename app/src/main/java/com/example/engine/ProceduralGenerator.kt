@@ -93,7 +93,8 @@ data class GameEntity(
     var isAlert: Boolean = false,
     var stunTimer: Float = 0f,
     var slowTimer: Float = 0f,
-    val morphVariant: Int = -1
+    val morphVariant: Int = -1,
+    var isInvestigating: Boolean = false
 ) {
     // Only Genesis drones allocate a pose. Legacy entities keep their old renderer.
     private var morph: Morphogenesis.State? = null

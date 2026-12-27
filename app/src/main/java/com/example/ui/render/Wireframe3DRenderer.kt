@@ -508,6 +508,13 @@ object Wireframe3DRenderer {
                             }
                         }
                         EntityType.TERMINAL -> {
+                            val isResonator=engine.genesisMode&&com.example.engine.ResonanceField.isDevice(entity.id)
+                            val tone=when {
+                                engine.genesisRecord(entity.id)!=null -> CyberCyan
+                                isResonator && engine.resonatorArmed(entity.id) -> Color.White
+                                isResonator && engine.resonatorRemaining(entity.id)>0f -> CyberAmber.copy(alpha=.45f)
+                                else -> CyberAmber
+                            }
                             val sz = if(engine.genesisMode) 0.48f else scaleFactor * 0.3f
                             val cosA = cos(0.4f)
                             val sinA = sin(0.4f)
@@ -530,7 +537,7 @@ object Wireframe3DRenderer {
                                 val ep1 = corners[edge.first]
                                 val ep2 = corners[edge.second]
                                 if (ep1 != null && ep2 != null) {
-                                    worldStroke(ep1,ep2,(if (engine.genesisRecord(entity.id)!=null) CyberCyan else CyberAmber).copy(alpha=alpha),2f,entityJitterOffset)
+                                    worldStroke(ep1,ep2,tone.copy(alpha=alpha*tone.alpha),2f,entityJitterOffset)
                                 }
                             }
                         }
@@ -686,7 +693,7 @@ object Wireframe3DRenderer {
                     if (proj != null) {
                         val (entityLabel, bracketColor) = when (entity.type) {
                             EntityType.DRONE -> Pair("BOT", if (entity.isAlert) CyberRed else CyberMagenta)
-                            EntityType.TERMINAL -> when { engine.genesisSource(entity.id)!=null -> Pair("SOURCE",CyberAmber); engine.genesisRecord(entity.id)!=null -> Pair("LOG",CyberCyan); else -> Pair("NODE",CyberAmber) }
+                            EntityType.TERMINAL -> when { engine.genesisSource(entity.id)!=null -> Pair("SOURCE",CyberAmber); engine.genesisRecord(entity.id)!=null -> Pair("LOG",CyberCyan); com.example.engine.ResonanceField.isDevice(entity.id) -> Pair("LURE",CyberAmber); else -> Pair("NODE",CyberAmber) }
                             EntityType.UPGRADE -> Pair("CORE", CyberGreen)
                             EntityType.ELEVATOR -> Pair("LIFT", CyberCyan)
                             EntityType.FORCEFIELD -> Pair("FIELD", CyberAmber)

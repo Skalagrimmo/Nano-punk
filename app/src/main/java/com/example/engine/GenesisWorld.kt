@@ -69,7 +69,7 @@ object GenesisLayout {
         GenesisRecord("log_ramp","Service architect",0,-10f,-26f,
             "The west incline is still intact. Walk to the raised terrace without switching decks at a lift. Keep within the rails."),
         GenesisRecord("log_pulse","Carrier equipment note",0,5f,-25f,
-            "The pulse projector does not destroy a swarm. Aim into its path, release a short interference wave, then escape while its geometry reforms."),
+            "The pulse projector does not destroy a swarm. Aim into its path, release a short interference wave, then escape while its geometry reforms. Swarms hear vibration: move with a light touch on the stick. Marked resonance forks can lure them after a short delay."),
         GenesisRecord("log_crown","Last gardener",2,-14f,23f,
             "When the lattice is quiet, watch the ground. We left dormant seeds in the old terraces. The towers were never meant to be empty."),
         GenesisRecord("log_east_gateway","East causeway manifest",0,28f,0f,
@@ -81,7 +81,7 @@ object GenesisLayout {
         GenesisRecord("log_kiln","Final production order",0,74f,-10f,
             "We ordered abundance. The machine interpreted every empty surface as an unfinished task. It began to consume the city."),
         GenesisRecord("log_foundry_relay","Gantry operator",1,64f,8f,
-            "The relay is at the far end of the eastern gantry. The lift in the western bay descends to the ground route. Two stairways lead to the observation ring above. The pulse buys time, not victory."),
+            "The relay is at the far end of the eastern gantry. The lift in the western bay descends to the ground route. Two stairways lead to the observation ring above. The pulse buys time, not victory. The gantry resonance fork can send a false vibration through its deck."),
         GenesisRecord("log_foundry_underworks","Underworks dispatch",DistrictPlan.BASEMENT,56f,14f,
             "Two service entrances, north-west and south-east. The return channels circle the sealed reactors below the production floor."),
         GenesisRecord("log_foundry_coolant","Coolant recursion",DistrictPlan.BASEMENT,69f,-4f,
@@ -105,7 +105,7 @@ object GenesisLayout {
         GenesisRecord("log_nursery_membrane_bridge","Membrane bridge",1,-3f,60f,
             "The bridge holds a dormant vascular pattern. First restore its matrix; then return the carrier. The tissue will extend along its support ribs without closing the passage."),
         GenesisRecord("log_nursery_pollination","Pollination walk",2,0f,70f,
-            "Above the open atrium we built a place for exchange, not duplication. A living structure can respond differently to the same signal."),
+            "Above the open atrium we built a place for exchange, not duplication. A living structure can respond differently to the same signal. The western resonance fork draws investigating swarms away from their patrols."),
         GenesisRecord("log_nursery_west_canopy","Growth protocol",2,-11f,78f,
             "Root and canopy rebuild the local matrix. The Crown link supplies its carrier. When both district links return, the mature crowns unfold. We did not give them a final shape.")
     )
@@ -375,6 +375,19 @@ object GenesisLayout {
                     line(r.x+dx,y+2.7f,r.z+1.1f,r.x+dx,y+2.7f,r.z-1.1f,5)
                 }
                 line(r.x-1.2f,y+2.7f,r.z-1.1f,r.x+1.2f,y+2.7f,r.z-1.1f,5)
+            }
+        }
+        // Resonance forks are visible, optional environmental tools, not sources or records.
+        for(d in ResonanceField.devices()) {
+            val y=DistrictPlan.height(d.floor)
+            level.entities.add(GameEntity(d.id,EntityType.TERMINAL,Vector3D(d.x,y+0.78f,d.z),
+                2.25f,name="Resonance fork"))
+            for(axis in 0..1) for(sign in listOf(-1f,1f)) {
+                val dx=if(axis==0)sign*0.58f else 0f
+                val dz=if(axis==1)sign*0.58f else 0f
+                line(d.x,y+0.15f,d.z,d.x+dx,y+0.65f,d.z+dz,1)
+                line(d.x+dx,y+0.65f,d.z+dz,d.x+dx,y+1.8f,d.z+dz,1)
+                line(d.x+dx,y+1.8f,d.z+dz,d.x+dx*0.55f,y+2.25f,d.z+dz*0.55f,1)
             }
         }
         // Compact native material life: different branching profiles on each district.

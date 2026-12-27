@@ -7,7 +7,7 @@ import java.util.List;
  * the caller supplies an observed position or an observed connector exit. */
 public final class SentinelBrain {
     private SentinelBrain(){}
-    public enum Mode { PATROL, TRACK, SEARCH, RETURN }
+    public enum Mode { PATROL, TRACK, SEARCH, INVESTIGATE, RETURN }
     public static final class Target {
         public final int floor;public final float x,z;public final boolean transition;
         public Target(int floor,float x,float z,boolean transition){this.floor=floor;this.x=x;this.z=z;this.transition=transition;}
@@ -46,7 +46,9 @@ public final class SentinelBrain {
         public float x,z,height;
         public String connector;
         public Mode mode=Mode.PATROL;
-        private Target last,planned;
+        private Target last,planned,sound;
+        public long lastHeardSerial;
+        private float suspicion;
         private float memory,wait,cooldown;
         private int cursor;
         private List<SentinelNavigator.Point> route=Collections.emptyList();
@@ -59,7 +61,10 @@ public final class SentinelBrain {
         public float memory(){return memory;}
         public Target lastKnown(){return last;}
         public boolean alerted(){return mode==Mode.TRACK||mode==Mode.SEARCH;}
+        public boolean investigating(){return mode==Mode.INVESTIGATE;}
+        private void clearSound(){sound=null;suspicion=0;}
         public void interrupt(){
+            clearSound();
             memory=0;last=null;mode=floor==homeFloor?Mode.PATROL:Mode.RETURN;wait=0;
             // A pulse on a slope stops every motion, but retains the physical
             // connector identity and the remaining exit leg for safe thaw.
@@ -75,26 +80,42 @@ public final class SentinelBrain {
         /** Tick is not called while frozen. When crossing, the current route
          * leg remains valid even if memory expires or mode changes. */
         public void tick(float dt,Target seen,float coherence,float speed,SentinelNavigator nav){
+            tick(dt,seen,null,coherence,speed,nav);
+        }
+        public void tick(float dt,Target seen,Target heard,float coherence,float speed,SentinelNavigator nav){
             if(!(dt>0f))return;
             cooldown=Math.max(0f,cooldown-dt);wait=Math.max(0f,wait-dt);
-            boolean wasAlert=alerted();
+            boolean wasAlert=alerted(), wasInvestigating=investigating();
             if(seen!=null&&coherence<.83f){
-                last=seen;memory=seen.transition?Math.max(14f,memorySeconds(variant)):memorySeconds(variant);
+                clearSound();last=seen;memory=seen.transition?Math.max(14f,memorySeconds(variant)):memorySeconds(variant);
                 mode=Mode.TRACK;wait=0;
             }else if(last!=null&&coherence<.83f){
                 memory=Math.max(0f,memory-dt);
                 if(memory>0f)mode=Mode.SEARCH;else forget();
             }else if(last!=null)forget();
+            if(!alerted()){
+                if(coherence>=.83f)clearSound();
+                else if(heard!=null&&connector==null&&heard.floor==floor){
+                    sound=heard;suspicion=variant==1?9f:variant==2?5.5f:7f;wait=0;
+                }else if(sound!=null){
+                    suspicion=Math.max(0,suspicion-dt);
+                    if(suspicion<=0)clearSound();
+                }
+                if(sound!=null)mode=Mode.INVESTIGATE;
+                else if(investigating())mode=floor==homeFloor?Mode.PATROL:Mode.RETURN;
+            }
             if(connector==null){
-                if(wasAlert!=alerted()){route=Collections.emptyList();index=0;planned=null;cooldown=0;}
-                if(!alerted()&&floor!=homeFloor)mode=Mode.RETURN;
-                else if(!alerted())mode=Mode.PATROL;
-                Target goal=alerted()?last:mode==Mode.RETURN?home:patrol[cursor];
+                if(wasAlert!=alerted()||wasInvestigating!=investigating()){route=Collections.emptyList();index=0;planned=null;cooldown=0;}
+                if(!alerted()&&!investigating()&&floor!=homeFloor)mode=Mode.RETURN;
+                else if(!alerted()&&!investigating())mode=Mode.PATROL;
+                Target goal=alerted()?last:investigating()?sound:mode==Mode.RETURN?home:patrol[cursor];
                 if(at(goal,.30f)){
                     if(mode==Mode.PATROL){
                         cursor=(cursor+1)%patrol.length;
                         wait=patrolPause(variant);
                         route=Collections.emptyList();index=0;planned=null;
+                    }else if(mode==Mode.INVESTIGATE){
+                        suspicion=Math.min(suspicion,2.2f);
                     }else if(mode==Mode.RETURN){
                         mode=Mode.PATROL;wait=patrolPause(variant);
                         route=Collections.emptyList();index=0;planned=null;
@@ -105,7 +126,7 @@ public final class SentinelBrain {
                 }
                 if(!alerted()&&wait>0f)return;
                 if(cooldown<=0f&&(changed(planned,goal)||index>=route.size())){
-                    route=nav.route(floor,x,z,goal.floor,goal.x,goal.z,mode!=Mode.PATROL);
+                    route=nav.route(floor,x,z,goal.floor,goal.x,goal.z,alerted()||mode==Mode.RETURN);
                     planned=goal;index=0;cooldown=.72f;
                     if(route.isEmpty()){
                         if(mode==Mode.PATROL){cursor=(cursor+1)%patrol.length;wait=patrolPause(variant);}

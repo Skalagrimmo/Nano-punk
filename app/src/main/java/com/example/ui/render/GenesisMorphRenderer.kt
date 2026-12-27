@@ -80,6 +80,7 @@ internal class GenesisMorphRenderer {
             frozen -> 0x85F3FF
             slowed -> 0xFFB55E
             entity.isAlert -> 0xFF405E
+            entity.isInvestigating -> 0xF3D97A
             else -> if(entity.morphVariant>=0) Reconstitution.sentinel(entity.morphVariant).color else 0xE977A5
         }
         val opacity=(1f-distance/30f).coerceIn(0.14f,1f)

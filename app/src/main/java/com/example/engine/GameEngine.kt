@@ -271,6 +271,23 @@ class GameEngine(
     private val droneWpIndices = mutableMapOf<String, Int>()
     private val sentinelNavigator by lazy { SentinelNavigator() }
     private val sentinelAgents=mutableMapOf<String,SentinelBrain.Agent>()
+    internal val resonance=ResonanceField()
+    private var stepDistance=0f
+    private var stepCooldown=0f
+
+    fun resonatorRemaining(id:String):Float=resonance.remaining(id)
+    fun resonatorArmed(id:String):Boolean=resonance.armed(id)
+
+    private fun recordFootstep(distance:Float) {
+        if(!genesisMode||isInvincible||isNoclip) return
+        if(activeConnectorId!=null){stepDistance=0f;return}
+        if(distance<=0.001f) return
+        stepDistance+=distance
+        if(stepDistance<0.85f||stepCooldown>0f) return
+        stepDistance=0f
+        stepCooldown=0.26f
+        resonance.emit(currentFloorIndex,camera.x,camera.z,ResonanceField.stepRadius(distance/0.15f,localStability()),0.65f)
+    }
     internal fun sentinelAgent(entity:GameEntity):SentinelBrain.Agent = sentinelAgents.getOrPut(entity.id) {
         val f=getFloorIndexFromY(entity.position.y)
         val patrol=getPatrolWaypoints(f,entity.startPos).map { SentinelBrain.Target(f,it.x,it.z,false) }.toTypedArray()
@@ -405,6 +422,7 @@ class GameEngine(
         if(entity.stunTimer>0f) {
             entity.stunTimer=(entity.stunTimer-.016f).coerceAtLeast(0f)
             entity.isAlert=false
+            entity.isInvestigating=false
             return false
         }
         val slowed=entity.slowTimer>0f
@@ -414,6 +432,7 @@ class GameEngine(
         if(dx*dx+dz*dz>52f*52f) {
             sentinelAgents[entity.id]?.interrupt()
             entity.isAlert=false
+            entity.isInvestigating=false
             pose.advance(.016f,scale,false,0f,0f)
             return false
         }
@@ -425,12 +444,20 @@ class GameEngine(
         val player=if(decoy==null)sentinelSight(entity,agent,profile) else null
         val seen=decoy?:player
         val alert=seen!=null||agent.alerted()
+        val event=if(!alert&&agent.connector==null&&coherence<.83f)
+            resonance.listen(agent.floor,agent.x,agent.z,agent.variant,agent.lastHeardSerial) else null
+        val heard=event?.let {
+            agent.lastHeardSerial=it.serial
+            SentinelBrain.Target(it.floor,it.x,it.z,false)
+        }
+        val investigating=!alert&&(heard!=null||agent.investigating())
         val speed=profile.speed(alert,coherence)*(if(slowed)ImpulseRules.SLOW_MULTIPLIER else 1f)*
-            SentinelBrain.cadence(agent.variant,alert,pose.phase())
+            SentinelBrain.cadence(agent.variant,alert,pose.phase())*(if(investigating)1.15f else 1f)
         val previous=entity.position
-        agent.tick(.016f,seen,coherence,speed,sentinelNavigator)
+        agent.tick(.016f,seen,heard,coherence,speed,sentinelNavigator)
         entity.position=Vector3D(agent.x,agent.height+1.5f,agent.z)
         entity.isAlert=agent.alerted()
+        entity.isInvestigating=agent.investigating()
         val mx=entity.position.x-previous.x;val mz=entity.position.z-previous.z
         pose.advance(.016f,scale,entity.isAlert,mx,mz)
         if(mx*mx+mz*mz<.000001f)pose.sweep(.016f,scale)
@@ -572,6 +599,17 @@ class GameEngine(
         setMovementInput(0f,0f)
         if (target.type == EntityType.ELEVATOR) { tryActivateElevator(); return true }
         if (target.type != EntityType.TERMINAL) return false
+        if(genesisMode&&ResonanceField.isDevice(target.id)) {
+            val local=genesis?.stabilityAt(target.position.x,target.position.z) ?: 0f
+            if(!resonance.arm(target.id,local)) {
+                notifyPlayer("RESONATOR COOLING", "${kotlin.math.ceil(resonance.remaining(target.id)).toInt()}s until ready")
+                return false
+            }
+            notifyPlayer("RESONATOR ARMED", "Move away before the vibration")
+            triggerMenuHaptic(0.45f)
+            AudioSynth.playSound(SoundType.SCANNER)
+            return true
+        }
         activeTerminal=target
         if (genesis?.read(target.id)==true) addLog("ARCHIVE RECOVERED: ${target.name}")
         triggerMenuHaptic(0.8f)
@@ -678,6 +716,9 @@ class GameEngine(
         droneWpIndices.clear()
         pathfinders.clear()
         sentinelAgents.clear()
+        resonance.reset()
+        stepDistance=0f
+        stepCooldown=0f
 
         initObjectives()
     }
@@ -700,6 +741,7 @@ class GameEngine(
         val dx = (strafe * cosYaw + forward * sinYaw) * speed / inputLength
         val dz = (-strafe * sinYaw + forward * cosYaw) * speed / inputLength
 
+        val startMoveX=camera.x;val startMoveZ=camera.z
         val newX = camera.x + dx
         val newZ = camera.z + dz
         val currentFloorY = level.floorHeights[currentFloorIndex]
@@ -728,9 +770,11 @@ class GameEngine(
             }
         }
 
+        val moved=sqrt((camera.x-startMoveX)*(camera.x-startMoveX)+(camera.z-startMoveZ)*(camera.z-startMoveZ))
+        recordFootstep(moved)
         // Trigger step sounds periodically
         val now = SystemClock.uptimeMillis()
-        if ((forward != 0f || strafe != 0f) && now - lastFootstepTime > 400) {
+        if (moved>0.001f && now - lastFootstepTime > 400) {
             AudioSynth.playSound(SoundType.FOOTSTEP)
             lastFootstepTime = now
         }
@@ -869,6 +913,10 @@ class GameEngine(
         if (isDashing && now >= dashUntil) isDashing = false
         if (isGameOver || gameCompleted || isPaused || activeTerminal != null) return
         gameTime += 0.016f
+        if(genesisMode){
+            resonance.tick(.016f)
+            stepCooldown=(stepCooldown-.016f).coerceAtLeast(0f)
+        }
         if (moveForward != 0f || moveStrafe != 0f) movePlayer(moveForward, moveStrafe)
 
         // Calculate exact movement velocity since last tick
@@ -976,6 +1024,7 @@ class GameEngine(
                     if (genesisMode && coherence>0.95f) {
                         entity.active=false
                         entity.isAlert=false
+                        entity.isInvestigating=false
                         dronePaths.remove(entity.id)
                         sentinelAgents.remove(entity.id)
                         return@forEach
@@ -1258,6 +1307,7 @@ class GameEngine(
             val leapDist = 2.5f * (1.0f + upgradeOverclockLevel * 0.15f)
             val dx = sinYaw * leapDist
             val dz = cosYaw * leapDist
+            val dashStartX=camera.x;val dashStartZ=camera.z
             val targetX = camera.x + dx
             val targetZ = camera.z + dz
             val currentFloorY = level.floorHeights[currentFloorIndex]
@@ -1285,6 +1335,12 @@ class GameEngine(
                 }
             }
             
+            val actualLeap=sqrt((camera.x-dashStartX)*(camera.x-dashStartX)+(camera.z-dashStartZ)*(camera.z-dashStartZ))
+            if(genesisMode&&!isInvincible&&!isNoclip&&activeConnectorId==null&&actualLeap>.25f) {
+                resonance.emit(currentFloorIndex,camera.x,camera.z,ResonanceField.damp(16f,localStability()),1.1f)
+                stepDistance=0f
+                stepCooldown=.26f
+            }
             AudioSynth.playSound(SoundType.SCANNER)
             
             dashUntil = SystemClock.uptimeMillis() + 1200L + upgradeCloakLevel * 500L
@@ -1320,6 +1376,7 @@ class GameEngine(
             entity.stunTimer=maxOf(entity.stunTimer,ImpulseRules.FREEZE+upgradeEmpLevel*0.5f)
             entity.slowTimer=maxOf(entity.slowTimer,ImpulseRules.SLOW+upgradeEmpLevel*1f)
             entity.isAlert=false
+            entity.isInvestigating=false
             dronePaths.remove(entity.id)
             dronePathIndices.remove(entity.id)
             sentinelAgents[entity.id]?.interrupt()
